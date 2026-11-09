@@ -132,6 +132,12 @@ def ai_annotate(
     max_calls: int | None = typer.Option(
         None, "--max-calls", min=0, help="本次 LLM 请求预算上限（0=不限），覆盖配置 tts.annotate.max_calls"
     ),
+    max_input_tokens: int | None = typer.Option(
+        None, "--max-input-tokens", min=0, help="单批输入的 token 预算（覆盖配置 tts.annotate.max_input_tokens）"
+    ),
+    max_output_tokens: int | None = typer.Option(
+        None, "--max-output-tokens", min=256, help="单次输出的 token 预算（推理模型要给 thinking 留足余量）"
+    ),
     preview: bool = typer.Option(
         True, "--preview/--no-preview", help="输出 <章节>.annotated.txt 供人工校对；关闭则只预热缓存"
     ),
@@ -171,6 +177,8 @@ def ai_annotate(
             annotate_base_url=base_url,
             annotate_api_key=api_key,
             annotate_max_calls=max_calls,
+            annotate_max_input_tokens=max_input_tokens,
+            annotate_max_output_tokens=max_output_tokens,
         ),
     )
 

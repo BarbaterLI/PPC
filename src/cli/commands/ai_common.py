@@ -75,6 +75,8 @@ class AiOverrides:
     annotate_base_url: str | None = None
     annotate_api_key: str | None = None
     annotate_max_calls: int | None = None
+    annotate_max_input_tokens: int | None = None
+    annotate_max_output_tokens: int | None = None
     llm_assign: bool = False
     llm_model: str | None = None
     llm_base_url: str | None = None

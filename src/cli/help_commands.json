@@ -831,6 +831,14 @@
       {
         "name": "--preview, --no-preview",
         "desc": "是否输出 <章节>.annotated.txt 预览（默认开启）"
+      },
+      {
+        "name": "--max-input-tokens",
+        "desc": "单批输入的 token 预算（覆盖配置 tts.annotate.max_input_tokens）"
+      },
+      {
+        "name": "--max-output-tokens",
+        "desc": "单次输出的 token 预算（推理模型要给 thinking 留足余量）"
       }
     ],
     "see_also": [
