@@ -78,7 +78,7 @@ tts:
   # 隔离区延迟（秒）/ Quarantine delay (seconds)
   quarantine_delay: 300.0
   # API并发数（None表示自动推导）/ API concurrency (None means auto-derived)
-  api_concurrency: 8
+  api_concurrency: 12
   # 音频速率（如 +40%, -10%）/ Audio rate (e.g. +40%, -10%)
   rate: +60%
   # ppc.tts.v1 合成后端（空=本地 edge_tts 默认路径）/ ppc.tts.v1 synthesis backend (empty = local edge_tts)
