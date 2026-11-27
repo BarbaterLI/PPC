@@ -385,7 +385,7 @@ def test_engine_resynthesizes_after_voice_change(tmp_path):
 
     # 只改音色后重跑（段文件与文本都不变）
     engine2, mock2, output2, cache2 = _engine_with_synth(tmp_path)
-    engine2.tts_config.voice = "zh-CN-YunxiNeural"
+    engine2.tts_config.voice = "zh-CN-XiaoxiaoNeural"
     _run(engine2._merge_segments(["段一", "段二"], output2, 0.0, disable_timeout=True))
 
     # 段一失配 → 重新合成（否则会用旧音色的段）

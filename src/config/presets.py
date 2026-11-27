@@ -44,7 +44,7 @@ def _v6_defaults(
         },
         "tts": {
             "preset": "balanced",
-            "voice": "zh-CN-XiaoxiaoNeural",
+            "voice": "zh-CN-YunxiNeural",
             "concurrency": 8,
             "retries": 3,
             "timeout": tts_timeout,

@@ -20,7 +20,7 @@ tts:
   # 预设配置: speed | balanced | quality | custom / Preset: speed | balanced | quality | custom
   preset: balanced
   # 语音模型（Azure Neural TTS）/ Voice model (Azure Neural TTS)
-  voice: zh-CN-XiaoxiaoNeural
+  voice: zh-CN-YunxiNeural
   # 并发请求数（1-64）/ Concurrent requests (1-64)
   concurrency: 8
   # 失败重试次数 / Failure retry count

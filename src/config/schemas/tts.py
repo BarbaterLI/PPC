@@ -241,7 +241,7 @@ class TTSConfig(BaseModel):
     model_config = ConfigDict(use_enum_values=False)
 
     preset: str = Field(default="balanced", description="配置预设：speed | balanced | quality | custom")
-    voice: str = Field(default="zh-CN-XiaoxiaoNeural", description="语音模型")
+    voice: str = Field(default="zh-CN-YunxiNeural", description="语音模型")
     backend_plugin: str = Field(
         default="",
         description="ppc.tts.v1 合成后端名（空=本地 edge_tts 默认路径；内置 openai_http，"

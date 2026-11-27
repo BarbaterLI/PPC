@@ -101,7 +101,7 @@ def test_factory_reset_writes_full_template(tmp_path: Path) -> None:
     # 应包含模板标志性注释
     assert "PPC_NEXT 配置文件" in content
     # 内存配置应与模板同步（balanced 预设默认语音）
-    assert mgr.get_config().tts.voice == "zh-CN-XiaoxiaoNeural"
+    assert mgr.get_config().tts.voice == "zh-CN-YunxiNeural"
 
 
 def test_ruamel_unavailable_fallback(tmp_path: Path, monkeypatch, caplog) -> None:

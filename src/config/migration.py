@@ -176,7 +176,7 @@ class ConfigMigrator:
         if "tts" in config:
             tts = config["tts"]
             result["tts"] = {
-                "voice": tts.get("voice", "zh-CN-XiaoxiaoNeural"),
+                "voice": tts.get("voice", "zh-CN-YunxiNeural"),
                 "concurrency": tts.getint("concurrency", 8),
                 "retries": tts.getint("retries", 3),
                 "timeout": tts.getint("timeout", 90),
@@ -212,7 +212,7 @@ class ConfigMigrator:
             retry_max_delay=30.0,
             punctuations=["，", "。", "！", "？", "；", "：", "……", "——", ".", "!", "?", ";", ",", "\n"],
         )
-        v6_config["tts"]["voice"] = self._get_nested(v5_config, "tts.voice", "zh-CN-XiaoxiaoNeural")
+        v6_config["tts"]["voice"] = self._get_nested(v5_config, "tts.voice", "zh-CN-YunxiNeural")
         v6_config["tts"]["concurrency"] = self._get_nested(v5_config, "tts.concurrency", 8)
         v6_config["tts"]["retries"] = self._get_nested(v5_config, "tts.retries", 3)
         v6_config["tts"]["timeout"] = self._get_nested(v5_config, "tts.timeout", 90)

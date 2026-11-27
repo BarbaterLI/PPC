@@ -13,7 +13,7 @@ import hashlib
 import re
 from dataclasses import dataclass
 
-DEFAULT_VOICE = "zh-CN-XiaoxiaoNeural"
+DEFAULT_VOICE = "zh-CN-YunxiNeural"
 DEFAULT_CONCURRENCY = 8
 DEFAULT_RETRIES = 3
 DEFAULT_TIMEOUT = 120
