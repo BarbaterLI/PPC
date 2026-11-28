@@ -6,10 +6,12 @@
 """
 
 import logging
+import re
 from collections.abc import Callable
 from typing import Any
 
 from ..config import PPCConfig
+from ..config.schema import RuleType
 from ..utils.core import sanitize_filename
 from ..utils.files import strip_bom
 from .chapter_types import ChapterInfo, VolumeInfo
@@ -47,8 +49,13 @@ class ChapterSplitter:
         若首行形如 ``\\ufeff第一章…`` 则章首正则失配 → 首章被并入下一章，
         且该字符会随正文进入 TTS。此处为防御层，根因已在
         :func:`src.utils.files.read_text_auto` 修复。
+
+        随后执行 :meth:`_split_inline_headings`：若自定义规则声明了
+        ``search_in_line``，先按该规则把「标题粘在上一行末尾」的行拆开，
+        再走常规的行首切分（扁平 / 卷章两级）。
         """
         content = strip_bom(content)
+        content = self._split_inline_headings(content)
 
         if hierarchical is None:
             hierarchical = self.config.split.hierarchical_split
@@ -57,6 +64,80 @@ class ChapterSplitter:
             return self._split_hierarchical(content)
 
         return self._split_flat(content, hierarchical=False)
+
+    # ------------------------------------------------------------------
+    # 行内标题（排版错误修复）
+    # ------------------------------------------------------------------
+
+    def _inline_rule_patterns(self) -> list[tuple[Any, re.Pattern[str], list[re.Pattern[str]]]]:
+        """收集启用了 ``search_in_line`` 的正则规则（含预编译的排除模式）。"""
+        compiled: list[tuple[Any, re.Pattern[str], list[re.Pattern[str]]]] = []
+        for rule in self.custom_rules:
+            if not (rule.enabled and rule.search_in_line):
+                continue
+            if rule.rule_type != RuleType.REGEX:
+                logger.warning("规则 '%s' 的 search_in_line 仅支持 regex 类型，已忽略", rule.name)
+                continue
+            compiled.append(
+                (
+                    rule,
+                    re.compile(rule.pattern, re.IGNORECASE),
+                    [re.compile(p, re.IGNORECASE) for p in rule.excluded_patterns],
+                )
+            )
+        return compiled
+
+    def _split_inline_headings(self, content: str) -> str:
+        """把「章节标题粘在上一行末尾」的行就地拆成独立标题行。
+
+        典型排版错误（标题前无换行、标题后紧跟标题文字）::
+
+            　　他们也不用逃了，直接躺平……等死是第5章刺舌人之城清点空间物资
+
+        命中点之前的文本仍属上一章，命中点之后的文本单独成行，后续的
+        行首匹配逻辑（``RuleMatcher.match_line``）即可正常识别。命中点前
+        只有缩进/空白时不拆（本来就是一整行标题，常规匹配已能命中）。
+        """
+        compiled = self._inline_rule_patterns()
+        if not compiled:
+            return content
+
+        out: list[str] = []
+        changed = False
+        for line in content.splitlines(keepends=True):
+            body = line.rstrip("\r\n")
+            ending = line[len(body) :]
+            cut = self._first_inline_cut(body, compiled)
+            if cut is None:
+                out.append(line)
+                continue
+            changed = True
+            out.append(body[:cut].rstrip() + (ending or "\n"))
+            out.append(body[cut:] + ending)
+
+        return "".join(out) if changed else content
+
+    @staticmethod
+    def _first_inline_cut(
+        text: str, compiled: list[tuple[Any, re.Pattern[str], list[re.Pattern[str]]]]
+    ) -> int | None:
+        """返回该行最靠前的可拆分位置（光标），无需拆分时返回 ``None``。"""
+        if not text.strip():
+            return None
+
+        best: int | None = None
+        for _rule, pattern, excluded in compiled:
+            if any(p.search(text) for p in excluded):
+                continue
+            match = pattern.search(text)
+            if match is None:
+                continue
+            cut = match.start()
+            if not text[:cut].strip():
+                continue
+            if best is None or cut < best:
+                best = cut
+        return best
 
     def _split_hierarchical(self, content: str) -> list[ChapterInfo]:
         """卷章两级分割"""
@@ -139,8 +220,10 @@ class ChapterSplitter:
                 # 首章之前若有非空白、未匹配任何章节模式的前导内容（序言/简介），
                 # 令首章 start_line=0 把它并入首章：否则这些行不进入任何章节、
                 # 在"有章节"时被静默丢弃（与末尾"无章节则保留全文"的 fallback 意图矛盾）。
+                # 规则显式要求 drop_preamble 时不并入（小说 txt 的文案/简介/广告区）。
                 start_line = i
-                if chapter_index == 1 and i > 0 and "".join(lines[:i]).strip():
+                drop_preamble = bool(matched_rule and matched_rule.drop_preamble)
+                if chapter_index == 1 and i > 0 and not drop_preamble and "".join(lines[:i]).strip():
                     start_line = 0
                 current_chapter = ChapterInfo(
                     index=chapter_index, title=extracted_title, start_line=start_line, end_line=len(lines), content=""

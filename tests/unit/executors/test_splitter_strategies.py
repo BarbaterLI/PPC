@@ -372,3 +372,108 @@ class TestChapterFileTitleOnce:
         text = sorted(out_dir.glob("*.txt"))[0].read_text(encoding="utf-8")
         assert text.count("第一章 开端") == 1
         assert "====" not in text
+
+
+# ---------------------------------------------------------------------------
+# 行内标题（search_in_line）：第N章 标题被排版错误地粘在上一行末尾
+# ---------------------------------------------------------------------------
+
+
+def _inline_rule(**overrides) -> CustomRule:
+    """模拟 ``无限末世副本.rules.json`` 的规则（标题粘连在上一行行尾）。"""
+    data = {
+        "name": "行内粘连章节标题",
+        "rule_type": RuleType.REGEX,
+        "pattern": r"第\s*\d+\s*章",
+        "search_in_line": True,
+        "priority": 80,
+        "require_no_indent": False,
+        "title_prefix_remove": r"^第\s*\d+\s*章\s*",
+    }
+    data.update(overrides)
+    return CustomRule(**data)
+
+
+def _glued_content() -> str:
+    """标题前无换行、标题后直接跟标题文字的排版错误样本。"""
+    body = _chapter_body()
+    return (
+        "这是文案与简介区域。\n"
+        f"　　上一章最后一句断在这里…第1章 开端\n{body}\n"
+        f"　　同一章末尾的一句话…第2章 转折\n{body}\n"
+    )
+
+
+class TestInlineHeading:
+    def test_glued_heading_split_into_two_chapters(self) -> None:
+        """标题粘连时按命中点断行，前半归上一章、后半另起一章。"""
+        executor = SplitterExecutor(custom_rules=[_inline_rule()])
+        chapters = executor._splitter.split_content(_glued_content())
+
+        assert [c.title for c in chapters] == ["开端", "转折"]
+        assert chapters[0].content.endswith("同一章末尾的一句话…")
+        assert "第1章 开端" in chapters[0].content
+        assert chapters[1].content.startswith("第2章 转折")
+
+    def test_glued_heading_without_trailing_newline(self) -> None:
+        """末行没有换行符时也要能断开（否则前后两段会挤成一行）。"""
+        executor = SplitterExecutor(custom_rules=[_inline_rule()])
+        content = f"第1章 开端\n{_chapter_body()}\n　　末章开头…第2章 结语\n{_chapter_body()}"
+        chapters = executor._splitter.split_content(content)
+
+        assert [c.title for c in chapters] == ["开端", "结语"]
+        assert chapters[1].content.startswith("第2章 结语")
+
+    def test_rule_without_search_in_line_does_not_split(self) -> None:
+        """未声明 search_in_line 时保持原行为：粘连标题行不被识别。"""
+        rule = _inline_rule(search_in_line=False)
+        executor = SplitterExecutor(custom_rules=[rule])
+        chapters = executor._splitter.split_content(_glued_content())
+
+        assert len(chapters) == 1
+        assert chapters[0].title == "全文"
+
+    def test_indented_standalone_heading_not_split(self) -> None:
+        """命中点前只有全角缩进时不拆行，避免产生空章节。"""
+        executor = SplitterExecutor(custom_rules=[_inline_rule()])
+        body = _chapter_body()
+        content = f"第1章 开端\n{body}\n　　第2章 转折\n{body}\n"
+        chapters = executor._splitter.split_content(content)
+
+        assert [c.title for c in chapters] == ["开端", "转折"]
+        assert "\u3000\u3000" not in chapters[1].content.split("\n")[0]
+
+    def test_excluded_pattern_blocks_inline_split(self) -> None:
+        """排除模式命中的行（如「状态:更新到:第246章」）不参与拆行。"""
+        rule = _inline_rule(excluded_patterns=[r"状态\s*[:：]\s*更新到"])
+        executor = SplitterExecutor(custom_rules=[rule])
+        content = "‘状态:更新到:第246章 正文完 现在与未来’\n" + f"第1章 开端\n{_chapter_body()}\n"
+        chapters = executor._splitter.split_content(content)
+
+        assert len(chapters) == 1
+        assert chapters[0].title == "开端"
+
+    def test_search_in_line_skipped_for_non_regex_rule(self) -> None:
+        """search_in_line 仅对 regex 规则生效，其他类型直接跳过。"""
+        rule = CustomRule(name="字面量规则", rule_type=RuleType.CONTAINS, pattern="第", search_in_line=True)
+        executor = SplitterExecutor(custom_rules=[rule])
+        assert executor._splitter._inline_rule_patterns() == []
+
+
+class TestDropPreamble:
+    def test_preamble_merged_into_first_chapter_by_default(self) -> None:
+        """默认仍把标题行之前的前导内容并入首章（不丢正文）。"""
+        executor = SplitterExecutor(custom_rules=[_inline_rule()])
+        chapters = executor._splitter.split_content(_glued_content())
+
+        assert chapters[0].content.startswith("这是文案与简介区域。")
+        assert "上一章最后一句断在这里…" in chapters[0].content
+
+    def test_drop_preamble_removes_leading_content(self) -> None:
+        """drop_preamble=True 时首章从标题行开始，文案/广告区被丢弃。"""
+        executor = SplitterExecutor(custom_rules=[_inline_rule(drop_preamble=True)])
+        chapters = executor._splitter.split_content(_glued_content())
+
+        assert chapters[0].content.startswith("第1章 开端")
+        assert "这是文案与简介区域。" not in chapters[0].content
+        assert "上一章最后一句断在这里…" not in chapters[0].content

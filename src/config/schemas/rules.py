@@ -100,6 +100,21 @@ class RuleMatchConditions(BaseModel):
     multiline: bool = Field(default=False, description="启用多行匹配")
     multiline_lines: int = Field(default=2, ge=1, le=10, description="多行匹配的行数")
 
+    # 行内匹配：标题被排版错误地并进上一行时，允许在行中任意位置命中
+    search_in_line: bool = Field(
+        default=False,
+        description=(
+            "启用行内匹配（仅 regex 规则）：命中点不在行首时，把该行从命中点一分为二，"
+            "前半归上一章、后半作为标题行另起一章。用于修复“第N章 标题被粘在上一行末尾”的排版错误"
+        ),
+    )
+
+    # 前导内容处理：默认并入首章，规则可要求直接丢弃（小说 txt 的文案/简介/广告区）
+    drop_preamble: bool = Field(
+        default=False,
+        description="首章不并入标题行之前的前导内容（文案/简介/下载站广告），直接丢弃",
+    )
+
     # 行号范围
     line_range_start: int | None = Field(default=None, ge=0, description="起始行号（0 表示不限）")
     line_range_end: int | None = Field(default=None, ge=0, description="结束行号（None 表示不限）")
