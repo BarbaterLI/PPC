@@ -313,14 +313,16 @@ func convertHandler(r: ParseResult): Int64 {
             }
         case None => ()
     }
-    // --ramp-up：并发预热（秒）——串行执行器下以起步退避时长承接（防风控语义等价）
+    // --ramp-up：并发预热（秒）——信号量从 1 渐进到 -c 全量（规避风控）
     match (r.opt(name: "ramp-up")) {
         case Some(v) =>
             try {
                 let secs = Float64.parse(v)
-                if (secs > 0.0 && secs <= 600.0) {
-                    cfg.retryBaseDelayMs = 500.0 * (secs / 30.0)
+                if (secs < 0.0 || secs > 600.0) {
+                    fmt.error("--ramp-up 超出范围 [0, 600]: ${v}")
+                    return Int64(EXIT_USAGE)
                 }
+                cfg.rampUpSecs = secs
             } catch (_: Exception) {
                 fmt.error("--ramp-up 无效: ${v}")
                 return Int64(EXIT_USAGE)

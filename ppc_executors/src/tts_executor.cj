@@ -19,6 +19,8 @@ import std.fs.exists
 import std.fs.remove
 import std.fs.removeIfExists
 import std.time.DateTime
+import std.sync.Semaphore
+import std.sync.AtomicInt64
 import ppc_audio.concatMp3Files
 import ppc_engines.SubMaker
 import ppc_reliability.CircuitBreaker
@@ -112,63 +114,119 @@ public class TTSExecutor {
         let subMaker = SubMaker()
         let segState = SegState()
         var lastErr: Option<String> = None
+        // ---- 阶段 1：并发段合成（Semaphore 限流 = cfg.concurrency；对齐 Python asyncio 并发）----
+        // 槽位结果（定长预分配，各 worker 写不同下标；SegmentSynth 含音频与 boundary）
+        let segResults = Array<Option<SegmentSynth>>(segments.size, { _: Int64 => None })
+        let segErrors = Array<Option<String>>(segments.size, { _: Int64 => None })
+        let segDurations = Array<Float64>(segments.size, { _: Int64 => 0.0 })
+        let workerCount = if (this.config.concurrency < 1) { 1 } else { this.config.concurrency }
+        // --ramp-up 并发预热：初始 1 许可，渐进放行至全量（规避风控）
+        let rampUp = this.config.rampUpSecs > 0.0 && workerCount > 1
+        let sem = if (rampUp) { Semaphore(1) } else { Semaphore(workerCount) }
+        var rampFuture: Option<Future<Unit>> = None
+        if (rampUp) {
+            let stepMs = Int64(this.config.rampUpSecs * 1000.0 / Float64(workerCount - 1))
+            let releases = workerCount - 1
+            let semRef = sem
+            rampFuture = Some(spawn {
+                var k = 0
+                while (k < releases) {
+                    sleepMsExec(stepMs)
+                    semRef.release()
+                    k += 1
+                }
+            })
+        }
+        let doneCounter = AtomicInt64(0)
+        let futures = ArrayList<Future<Unit>>()
         for (i in 0..segments.size) {
             let segPath = "${workDir}/seg${i}.${this.config.outputFormat}"
-            if (i < doneSegs) {
-                // 续传：已有段文件 → 复用（不重复合成）
-                if (exists(segPath)) {
+            let skipExisting = i < doneSegs && exists(segPath)
+            if (skipExisting) {
+                continue // 续传：已有段文件，阶段 2 复用
+            }
+            let idx = i
+            let segText = segments[i]
+            let fut = spawn {
+                sem.acquire()
+                try {
+                    let out = executeWithCircuitRetry(this.breaker, this.retryPolicy, "tts-seg-${idx}", { =>
+                        match (this.safeSynth(segText)) {
+                            case Some(r) =>
+                                removeIfExistsSeg(segPath)
+                                let f = File.create(segPath)
+                                try {
+                                    f.write(r.audio)
+                                } finally {
+                                    f.close()
+                                }
+                                let durMs = Float64(r.audio.size) * 8.0 / 48000.0 * 1000.0
+                                writeSegMeta("${segPath}.meta", durMs, 0.0)
+                                r
+                            case None =>
+                                throw IllegalArgumentException("TTSException: 合成无音频")
+                        }
+                    })
+                    segResults[idx] = Some(out)
+                    segDurations[idx] = Float64(out.audio.size) * 8.0 / 48000.0 * 1000.0
+                    let _ = doneCounter.fetchAdd(1)
+                } catch (e: Exception) {
+                    segErrors[idx] = Some("${e}")
+                } finally {
+                    sem.release()
+                }
+            }
+            futures.add(fut)
+        }
+        // 等待全部完成
+        for (f in futures) {
+            try {
+                f.get()
+            } catch (_: Exception) {
+                ()
+            }
+        }
+        match (rampFuture) {
+            case Some(rf) =>
+                try {
+                    rf.get()
+                } catch (_: Exception) {
+                    ()
+                }
+            case None => ()
+        }
+        // ---- 阶段 2：按序组装（段文件顺序、SRT 偏移、checkpoint 推进）----
+        for (i in 0..segments.size) {
+            let segPath = "${workDir}/seg${i}.${this.config.outputFormat}"
+            if (i < doneSegs && exists(segPath)) {
+                segFiles.add(segPath)
+                match (readSegMeta("${segPath}.meta")) {
+                    case Some((durMs, _)) => segState.startMs += durMs
+                    case None => segState.startMs += 0.0
+                }
+                continue
+            }
+            match (segErrors[i]) {
+                case Some(e) =>
+                    lastErr = Some(e)
+                    break
+                case None => ()
+            }
+            match (segResults[i]) {
+                case Some(r) =>
                     segFiles.add(segPath)
-                    match (readSegMeta("${segPath}.meta")) {
-                        case Some((durMs, _)) => segState.startMs += durMs
-                        case None => segState.startMs += 0.0
+                    // 累积字幕（偏移 = 已完成段总时长 + 段内 boundary 偏移）
+                    let baseUs = Int64(segState.startMs * 10000.0)
+                    for ((kind, off, dur, txt) in r.boundaries) {
+                        subMaker.feed(kind, baseUs + off, dur, txt)
                     }
-                    continue
-                }
-                // 段文件丢失 → 从该段起重做（回退）
+                    segState.startMs += segDurations[i]
+                    // 段级 checkpoint 推进
+                    this.checkpoint.advanceSegment(taskId)
+                case None =>
+                    lastErr = Some("seg ${i}: no result")
+                    break
             }
-            // 合成（熔断 + 重试；事件回调累计重试次数）
-            var attemptErr: Option<String> = None
-            let ok = try {
-                let out = executeWithCircuitRetry(this.breaker, this.retryPolicy, "tts-seg-${i}", { =>
-                    match (this.safeSynth(segments[i])) {
-                        case Some(r) =>
-                            // 写段文件
-                            removeIfExists(segPath)
-                            let f = File.create(segPath)
-                            try {
-                                f.write(r.audio)
-                            } finally {
-                                f.close()
-                            }
-                            // 段时长与边界元数据（SRT 续传用）
-                            let durMs = Float64(r.audio.size) * 8.0 / 48000.0 * 1000.0
-                            writeSegMeta("${segPath}.meta", durMs, segState.startMs)
-                            // 累积字幕（偏移 = 段起点 + 边界偏移）
-                            let baseUs = Int64(segState.startMs * 10000.0)
-                            for ((kind, off, dur, txt) in r.boundaries) {
-                                subMaker.feed(kind, baseUs + off, dur, txt)
-                            }
-                            segState.startMs += durMs
-                            r
-                        case None =>
-                            throw IllegalArgumentException("TTSException: 合成无音频")
-                    }
-                })
-                true
-            } catch (e: Exception) {
-                attemptErr = Some("${e}")
-                false
-            }
-            if (!ok) {
-                match (attemptErr) {
-                    case Some(e) => lastErr = Some(e)
-                    case None => lastErr = Some("unknown")
-                }
-                break
-            }
-            segFiles.add(segPath)
-            // 段级 checkpoint 推进
-            this.checkpoint.advanceSegment(taskId)
         }
         // 失败 → 隔离并返回
         match (lastErr) {
@@ -279,4 +337,22 @@ func writeSegMeta(path: String, durationMs: Float64, segStartMs: Float64): Unit 
 // 跨段可变状态（lambda 捕获需引用语义）
 class SegState {
     public var startMs: Float64 = 0.0
+}
+
+
+// 段文件删除辅助（并发路径用；失败静默）
+func removeIfExistsSeg(path: String): Unit {
+    try {
+        if (exists(path)) {
+            remove(path, recursive: true)
+        }
+    } catch (_: Exception) {
+        ()
+    }
+}
+
+
+// 毫秒休眠（ramp-up 渐进释放用）
+func sleepMsExec(ms: Int64): Unit {
+    sleep(Duration.millisecond * ms)
 }

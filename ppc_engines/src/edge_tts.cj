@@ -2,6 +2,7 @@ package ppc_engines
 
 import std.collection.ArrayList
 import std.random.Random
+import std.sync.ReentrantMutex
 import std.time.DateTime
 import std.time.Month
 import std.time.DayOfWeek
@@ -529,6 +530,7 @@ public class EdgeTtsClient {
     private let config: EdgeTtsConfig
     private let logger: Logger
     private let rnd = Random(UInt64(DateTime.nowUTC().toUnixTimeStamp().toMilliseconds()))
+    private let rndLock = ReentrantMutex() // 并发段合成时保护 Random（连接ID碰撞防护）
 
     public init(config: EdgeTtsConfig, logger!: Logger = NoopLogger()) {
         this.config = config
@@ -707,7 +709,7 @@ public class EdgeTtsClient {
     }
 
     private func streamOnClient(client: Client, chunk: Array<UInt8>): (Array<UInt8>, ArrayList<BoundaryEvent>, Int64) {
-        let connectionId = connectId(this.rnd)
+        let connectionId = synchronized(this.rndLock) { connectId(this.rnd) }
         let token = secMsGecFromTimestamp(currentUnixTimestamp())
         let wssUrl = "wss://${EDGE_BASE_URL}/edge/v1?TrustedClientToken=${DRM_TRUSTED_CLIENT_TOKEN}" +
             "&ConnectionId=${connectionId}" +
@@ -719,7 +721,7 @@ public class EdgeTtsClient {
         headers.add("Origin", "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold")
         headers.add("User-Agent", EDGE_USER_AGENT)
         headers.add("Accept-Language", "en-US,en;q=0.9")
-        headers.add("Cookie", "muid=${generateMuid(this.rnd)};")
+        headers.add("Cookie", "muid=${synchronized(this.rndLock) { generateMuid(this.rnd) }};")
 
         let (ws, _) = WebSocket.upgradeFromClient(client, URL.parse(wssUrl), headers: headers)
         try {
