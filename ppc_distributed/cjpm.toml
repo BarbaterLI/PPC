@@ -1,0 +1,8 @@
+[package]
+  cjc-version = "1.0.5"
+  name = "ppc_distributed"
+  version = "0.1.0"
+  output-type = "static"
+
+[dependencies]
+  ppc_executors = { path = "../ppc_executors" }

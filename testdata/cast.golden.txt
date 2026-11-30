@@ -1,0 +1,11 @@
+aliases.杨砚 = str:杨大人
+aliases.风小小[0] = str:风姑娘
+aliases.风小小[1] = str:小小
+default = str:zh-CN-XiaoxiaoNeural
+narrator = str:zh-CN-YunxiNeural
+roles.system = str:en-US-GuyNeural
+roles.杨砚.pitch = str:-20Hz
+roles.杨砚.rate = str:+15%
+roles.杨砚.voice = str:zh-CN-YunxiNeural
+roles.杨砚.volume = str:+5%
+roles.风小小.voice = str:zh-CN-XiaoyiNeural

@@ -1,0 +1,364 @@
+# PPC_NEXT 配置文件 - 终极文本转语音工具 / PPC_NEXT Config File - Ultimate Text-to-Speech Tool
+# 版本: 12.0.1 / Version: 12.0.1
+# BarbaterLI开发组 (BLY Team) / Bing Li Yan Dev Group (BLY Team)
+# 说明: 所有配置项均带有注释，修改后保存即可生效 / Note: All config items are commented; edit and save to take effect
+# ============================================
+# 核心配置 / Core Configuration
+# ============================================
+core:
+  # 日志级别: debug | info | warning | error / Log level: debug | info | warning | error
+  log_level: info
+  # 进度条更新频率（每N个项目更新一次）/ Progress bar update frequency (every N items)
+  progress_interval: 10
+
+# ============================================
+# TTS 语音合成配置 / TTS Synthesis Configuration
+# ============================================
+# --- TTS 配置 / TTS Configuration ---
+tts:
+  # --- 基础合成参数 / Basic Synthesis Parameters ---
+  # 预设配置: speed | balanced | quality | custom / Preset: speed | balanced | quality | custom
+  preset: balanced
+  # 语音模型（Azure Neural TTS）/ Voice model (Azure Neural TTS)
+  voice: zh-CN-YunxiNeural
+  # 并发请求数（1-64）/ Concurrent requests (1-64)
+  concurrency: 15
+  # 失败重试次数 / Failure retry count
+  retries: 6
+  # 超时时间（秒），0表示自动推导 / Timeout (seconds), 0 means auto-derived
+  timeout: 0
+  # 超时模式: fixed | auto | adaptive | synthetic / Timeout mode: fixed | auto | adaptive | synthetic
+  # synthetic = fixed 基线 + adaptive 历史 + 启发式调控 / synthetic = fixed baseline + adaptive history + heuristic control
+  timeout_mode: synthetic
+  # 最小超时时间（秒）/ Minimum timeout (seconds)
+  timeout_min: 360
+  # 最大超时时间（秒）/ Maximum timeout (seconds)
+  timeout_max: 3600
+  # 超时历史记录条数 / Timeout history size
+  timeout_history_size: 100
+  # 超时倍率 / Timeout multiplier
+  timeout_multiplier: 2.0
+  # --- 超时算法参数（单一实现 src/timeout/calculator.py）/ Timeout algorithm params ---
+  # 历史 P95 权重 / P95 weight in history-based timeout
+  timeout_p95_weight: 0.6
+  # 历史平均耗时权重 / Average-time weight in history-based timeout
+  timeout_avg_weight: 0.4
+  # 安全边际系数 / Safety margin factor
+  timeout_safety_margin: 1.2
+  # 历史样本达到该数量后启用历史统计分支 / Min history samples to enable history branch
+  timeout_history_min_samples: 10
+  # 每字符文本复杂度超时加成（秒）/ Per-char text complexity timeout add-on (s)
+  timeout_text_factor: 0.01
+  # 每秒音频时长复杂度超时加成 / Per-second audio duration add-on
+  timeout_audio_factor: 0.5
+  # 历史统计推算的超时上限（秒）/ Cap for history-derived timeout (s)
+  timeout_max_history: 300.0
+  # synthetic 模式每 1000 字符超时加成（秒）/ Synthetic mode timeout add-on per 1000 chars (s)
+  timeout_length_bonus_per_1000: 10.0
+  # synthetic 模式发生超时后的超时放大系数 / Timeout grow factor after a timeout event
+  timeout_heuristic_grow_factor: 1.25
+  # synthetic 模式 P90 低于当前超时的收缩触发比值 / Shrink trigger ratio (P90 vs current timeout)
+  timeout_heuristic_shrink_ratio: 0.8
+  # 最大分段长度（字符数）/ Maximum segment length (chars)
+  max_segment_length: 3000
+  # 最小分段长度（字符数）/ Minimum segment length (chars)
+  min_segment_length: 100
+  # 是否启用文本分段 / Enable text segmentation
+  enable_segmentation: true
+  # 分段间静音时长（毫秒）/ Silence between segments (ms)
+  segment_silence_ms: 100
+  # 合并输出 MP3 比特率（默认 48k 与 Edge TTS 源音频一致）/ Merged MP3 bitrate (default 48k, matches Edge TTS source)
+  segment_bitrate: 48k
+  # 缓冲区大小 / Buffer size
+  buffer_size: 32
+  # 每秒请求数限制 / Requests per second limit
+  rate_limit: 100
+  # EMA平滑因子（0.0-1.0）/ EMA smoothing factor (0.0-1.0)
+  ema_alpha: 0.3
+  # 隔离区延迟（秒）/ Quarantine delay (seconds)
+  quarantine_delay: 300.0
+  # API并发数（None表示自动推导）/ API concurrency (None means auto-derived)
+  api_concurrency: 8
+  # 音频速率（如 +40%, -10%）/ Audio rate (e.g. +40%, -10%)
+  rate: +60%
+  # ppc.tts.v1 合成后端（空=本地 edge_tts 默认路径）/ ppc.tts.v1 synthesis backend (empty = local edge_tts)
+  # 内置: openai_http（OpenAI 兼容 /audio/speech 服务，配置见环境变量 PPC_TTS_OPENAI_HTTP_BASE_URL / _API_KEY / _MODEL）
+  # Built-in: openai_http; 扩展后端经 .ppcext 注册后按名称填入 / extension backends resolve by registered name
+  backend_plugin: ""
+  # 多角色配音 cast.yml 路径（空=单音色）/ Multi-role voicepack cast.yml path (empty = single voice)
+  # 非空时按说话人轮次切分（旁白/角色逐句换音色）；亦可用 `ppc convert --cast cast.yml` 覆盖
+  # When set, splits by speaker turn (narrator/roles switch per utterance); also overridable via --cast
+  cast_file: ""
+
+  # --- 多角色合并优化 / Multi-role merge-and-cut ---
+  # 把同一角色的多句话汇成池、池内分批合成（每批一次请求），再按字幕时间戳切回
+  # Pool all utterances of a character, synthesise each batch as one request, then cut by subtitle timestamps
+  merge_cut:
+    # 总开关（关闭时完全走逐片段合成，行为不变）/ Master switch (off = per-segment, unchanged)
+    enabled: false
+    # 合并范围：pool=按角色分池（同一角色的多句话可跨原文位置合批）；adjacent=仅原文相邻同音色
+    # Scope: pool = group by character (utterances need not be adjacent); adjacent = only adjacent same-voice runs
+    merge_scope: "pool"
+    # 合并后文本字符数上限 / Max merged chars
+    max_merge_chars: 12000
+    # 合并后 UTF-8 字节数上限 / Max merged UTF-8 bytes
+    max_merge_bytes: 16000
+    # 单批片段数上限（批内 all-or-nothing，越大越省请求但失败重做代价越高）
+    # Max pieces per batch (larger = fewer requests, costlier redo on failure)
+    max_merge_pieces: 8
+    # 仅在能减少连接数时合并（长片段已接近单连接预算，合并无收益）
+    # Only merge when it reduces the number of connections
+    only_short_segments: true
+    # 对齐/切分失败时回退逐片段合成 / Fall back to per-piece synthesis on alignment failure
+    fallback_to_per_piece: true
+    # 同时输出 .srt 字幕 / Also write .srt subtitles
+    subtitle_output: false
+    # 字幕输出目录（空=与音频同目录）/ Subtitle output dir (empty = alongside audio)
+    subtitle_dir: ""
+
+  # --- LLM 自动分配发声人 / LLM speaker assignment ---
+  # 用 OpenAI 兼容 LLM 读正文，产出「角色→音色」表（覆盖 cast_file 的角色部分）
+  # Use an OpenAI-compatible LLM to produce a role→voice cast table
+  llm_assign:
+    # 启用（需要 pip install openai）/ Enable (requires the openai package)
+    enabled: false
+    # OpenAI 兼容端点 / OpenAI-compatible base URL
+    base_url: "https://api.openai.com/v1"
+    # API Key（空则读 PPC_LLM_API_KEY / OPENAI_API_KEY）/ API key (falls back to env)
+    api_key: ""
+    # 模型名 / Model name
+    model: "gpt-4o-mini"
+    # 采样温度（0 最稳）/ Sampling temperature
+    temperature: 0.0
+    # 单次送入 LLM 的文本块大小 / Text chunk size per LLM call
+    chunk_chars: 6000
+    # 请求超时（秒）/ Request timeout (seconds)
+    timeout: 120.0
+    # 把结果写入该 cast.yml（空=仅本次运行生效）/ Persist result to this cast.yml
+    persist_cast: ""
+    # 候选音色池（LLM 只能从中选；空=沿用现有 cast/配置音色）
+    # Candidate voice pool (LLM may only choose from these; empty = reuse existing cast/voice)
+    candidate_voices: []
+    # 主要角色 → 音色（钉死，不被 LLM 改写）/ Pinned main roles → voice
+    main_roles: {}
+    # 旁白音色（空=沿用现有配置）/ Narrator voice (empty = existing config)
+    narrator: ""
+    # 兜底音色（空=沿用现有配置）/ Default fallback voice (empty = existing config)
+    default: ""
+
+  # --- 风控规避配置 / Anti-Risk-Control ---
+  anti_risk_control:
+    # 启用风控规避 / Enable anti-risk-control strategies
+    enabled: true
+    # 后端选择: auto | builtin | env / Backend selection: auto | builtin | env
+    # auto=优先定制版+回退环境包 / auto=prefer customized, fallback to env package
+    # builtin=强制定制版 / builtin=force customized
+    # env=强制环境包 / env=force environment package
+    backend: auto
+    # UA 池（随机轮换）/ User-Agent pool (random rotation)
+    user_agents:
+    - Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0
+    - Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36 Edg/142.0.0.0
+    - Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36 Edg/141.0.0.0
+    - Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36 Edg/143.0.0.0
+    # MUID 持久化 / Persist MUID to file
+    muid_persist: true
+    # MUID 持久化文件路径 / MUID persistence file path
+    muid_file: ~/.cache/ppc/edge_muid
+    # MUID 轮换周期（小时）/ MUID rotation period (hours)
+    muid_rotate_hours: 24.0
+    # 启用请求抖动 / Enable request jitter
+    jitter_enabled: true
+    # 最大抖动延迟（秒）/ Max jitter delay (seconds)
+    jitter_max_seconds: 2.0
+    # HTTP/HTTPS 代理 / HTTP/HTTPS proxy URL
+    proxy: ''
+    # 语音回退列表（QuotaError 时按序尝试）/ Voice fallback list (tried in order on QuotaError)
+    voice_fallbacks: []
+    # 单次合成 WebSocket 连接重试次数 / WebSocket connect retries per synthesis
+    max_connect_retries: 2
+    # 单次 HTTP/WS 请求超时（秒）/ Single HTTP/WS request timeout (seconds)
+    request_timeout_seconds: 30.0
+
+  # --- 并发预热 / Concurrency Ramp-up ---
+  # 启用后从1并发逐步增加到设定并发数，避免瞬间高并发触发风控 / When enabled, ramps from 1 concurrency up to the set value to avoid sudden bursts triggering rate limits
+  ramp_up_enabled: true
+  # 预热持续时间（秒），在此时间内从1逐步增加到设定并发数 / Ramp-up duration (seconds); concurrency grows from 1 to the set value during this period
+  ramp_up_duration: 60.0
+
+  # --- 文本规范化与分段标点 / Text Normalization & Punctuations ---
+  # 文本规范化配置 / Text normalization configuration
+  text_normalization:
+    enable_text_normalization: true
+    enable_whitespace_normalization: true
+    enable_linebreak_normalization: true
+    enable_punctuation_normalization: true
+    enable_trim_whitespace: true
+    enable_empty_line_normalization: true
+    max_consecutive_empty_lines: 2
+
+  # 文本分割标点 / Text split punctuations
+  punctuations:
+  - '，'
+  - '。'
+  - '、'
+  - '；'
+  - '：'
+  - '？'
+  - '…'
+  - '—'
+  - '.'
+  - '!'
+  - '?'
+  - ;
+  - ','
+  - '\n'
+
+# ============================================
+# 文本分割配置 / Text Split Configuration
+# ============================================
+split:
+  # 章节检测预设: chinese_novel | english_novel | default / Chapter detection preset: chinese_novel | english_novel | default
+  preset: chinese_novel
+  # 最小章节长度（字符数）/ Minimum chapter length (chars)
+  min_chapter_length: 100
+  # 编码回退列表（按优先级排序）/ Encoding fallback list (by priority)
+  encoding_fallback:
+  - utf-8
+  - gbk
+  - gb2312
+  # 编码检测缓冲区大小（字节）/ Encoding detection buffer size (bytes)
+  encoding_detect_buffer: 1024
+  # 最大文件名长度 / Maximum filename length
+  max_filename_length: 100
+  # 是否在章节标题后添加"========"分隔符 / Whether to add "========" separator after chapter title
+  # true: 添加分隔符（如"第一章\n========"）/ true: add separator (e.g. "Chapter 1\n========")
+  # false: 不添加分隔符，仅保留标题 / false: keep title only
+  add_title_separator: true
+  # 启用卷章体层级分割 / Enable volume-chapter-section hierarchical split
+  hierarchical_split: false
+  # 卷目录名前缀格式 / Volume directory name prefix format
+  volume_dir_prefix: '{volume}'
+  # 章节文件名格式 / Chapter filename format
+  chapter_file_prefix: '{index:03d}'
+  # 自定义分割规则（JSON数组）/ Custom split rules (JSON array)
+  custom_rules: []
+
+# ============================================
+# 批量处理配置 / Batch Processing Configuration
+# ============================================
+batch:
+  # 单批次最大大小（MB）/ Max size per batch (MB)
+  max_size_mb: 95
+  # 每批次最大文件数 / Max files per batch
+  max_files_per_batch: 500
+
+# ============================================
+# 性能配置 / Performance Configuration
+# ============================================
+performance:
+  # 最大文件缓存数 / Max file cache count
+  max_file_cache_size: 100
+  # 进度流刷新阈值（每N个任务刷新一次）/ Progress stream flush threshold (every N tasks)
+  stream_flush_threshold: 10
+
+# ============================================
+# 网络配置 / Network Configuration
+# ============================================
+network:
+  # 超时时间（秒）/ Timeout (seconds)
+  timeout: 5
+
+# ============================================
+# 可靠性配置 / Reliability Configuration
+# ============================================
+# --- 可靠性配置 / Reliability Configuration ---
+reliability:
+  tts_retry:
+    max_retries: 3
+    base_delay: 2.0
+    max_delay: 60.0
+    exponential_base: 2.0
+    jitter: 0.1
+  network_retry:
+    max_retries: 5
+    base_delay: 0.5
+    max_delay: 30.0
+    exponential_base: 2.0
+    jitter: 0.1
+  tts_circuit:
+    failure_threshold: 5
+    half_open_max_calls: 3
+    success_threshold: 3
+    timeout_seconds: 60.0
+    window_seconds: 60.0
+  network_circuit:
+    failure_threshold: 3
+    half_open_max_calls: 3
+    success_threshold: 2
+    timeout_seconds: 30.0
+    window_seconds: 60.0
+  # NoAudioReceived 静默重试配置 / Silent retry config for NoAudioReceived
+  # Edge TTS 偶发返回空音频流时的专项重试，不计入正常重试次数 / Dedicated retry for Edge TTS occasional empty-audio, not counted in normal retries
+  tts_no_audio:
+    # 启用 NoAudioReceived 静默重试 / Enable silent retry for NoAudioReceived
+    enabled: true
+    # 单任务最大静默重试次数 / Max silent retries per task
+    max_retries: 5
+    # 每次静默重试前的固定等待（秒）/ Fixed wait before each silent retry (seconds)
+    delay_seconds: 5.0
+    # 是否计入最终报告的重试次数 / Whether to count in total retry stats
+    count_in_total_retries: false
+
+# ============================================
+# 分布式配置 / Distributed Configuration
+# ============================================
+# --- 分布式配置 / Distributed Configuration ---
+# 主控/节点运行方式见 `ppc dist --help`；策略与健康检查等为运行时参数。
+distributed:
+  # 添加节点时的默认最大并发数 / Default max concurrency when adding nodes
+  node_max_concurrency: 4
+  # 远程节点列表（ppc dist add-node 维护）/ Remote node list (maintained by `ppc dist add-node`)
+  nodes: []
+
+# ============================================
+# 番茄小说下载器（fanqie 扩展）配置 / Fanqie Extension Configuration
+# ============================================
+fanqie:
+  # 下载时优先使用镜像源 / Prefer mirror when downloading
+  use_mirror: true
+  # GitHub 下载镜像域名 / GitHub download mirror domain
+  mirror: gh.llkk.cc
+  # Linux amd64 优先选择 musl 静态构建 / Prefer musl build on Linux amd64
+  prefer_musl: false
+  # 启动番茄下载器服务时的监听地址 / Listen address for the fanqie server
+  server_host: 127.0.0.1
+  # 启动番茄下载器服务时的监听端口 / Listen port for the fanqie server
+  server_port: 18423
+
+# ============================================
+# 扩展配置 / Extensions Configuration
+# ============================================
+extensions:
+  # 扩展系统总开关 / Master switch for the extension system
+  enabled: true
+  # 启动时自动加载扩展 / Auto-load extensions on CLI startup
+  auto_load: true
+  # 扩展目录列表 / Extension directories
+  extension_dirs:
+  - extensions
+
+# ============================================
+# 输出格式配置 / Output Format Configuration
+# ============================================
+# --- 输出格式配置 / Output Format Configuration ---
+output:
+  # 默认音频格式: mp3 | wav | ogg | aac / Default audio format: mp3 | wav | ogg | aac
+  default_format: mp3
+  # 是否嵌入章节元数据（ID3 TIT2/TPE1 与 --book 章节信息）/ Whether to embed chapter metadata
+  metadata_embed: true
+  # 章节间静音时长（毫秒），merge 命令默认值 / Silence between chapters (ms), default for `ppc merge`
+  silence_between_chapters_ms: 500
+
+# 配置版本（自动生成，勿修改）/ Config version (auto-generated, do not modify)
+version: 12.0.1

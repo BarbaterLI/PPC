@@ -1,0 +1,23 @@
+# 多角色配音表（voicepack）
+# 旁白与角色的音色映射；roles 支持纯音色与韵律偏移两种写法
+default: zh-CN-XiaoxiaoNeural
+narrator: zh-CN-YunxiNeural
+
+roles:
+  # 只配音色（旧写法）
+  风小小:
+    voice: zh-CN-XiaoyiNeural
+  # 音色 + 韵律偏移
+  杨砚:
+    voice: zh-CN-YunxiNeural
+    rate: "+15%"       # 相对全局语速的偏移
+    pitch: "-20Hz"     # 相对全局音调的偏移
+    volume: "+5%"      # 相对全局音量的偏移
+  system: en-US-GuyNeural
+
+# 角色别名（只喂给 AI 标注，绝不改正文）
+aliases:
+  风小小:
+    - 风姑娘
+    - 小小
+  杨砚: 杨大人

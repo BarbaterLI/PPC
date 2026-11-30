@@ -1,0 +1,13 @@
+[package]
+  cjc-version = "1.0.5"
+  name = "ppc_executors"
+  version = "0.1.0"
+  output-type = "static"
+
+[dependencies]
+  ppc_core = { path = "../ppc_core" }
+  ppc_utils = { path = "../ppc_utils" }
+  ppc_text = { path = "../ppc_text" }
+  ppc_audio = { path = "../ppc_audio" }
+  ppc_engines = { path = "../ppc_engines" }
+  ppc_reliability = { path = "../ppc_reliability" }

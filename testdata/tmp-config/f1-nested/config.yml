@@ -1,0 +1,9 @@
+# 顶部注释
+tts:
+  voice: zh-CN-XiaoxiaoNeural
+  concurrency: 8
+  extras:
+    new_key: 42
+# 段间注释
+output:
+  format: mp3

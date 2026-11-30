@@ -1,0 +1,18 @@
+{
+  "a": {
+    "file_path": "./testdata/tmp-cache/persist-1795950159185/cache_489999495553985799481024998549756514999515757101505457555550545449.bin",
+    "created_at": 1795950159185,
+    "expires_at": null,
+    "size_bytes": 7,
+    "access_count": 0,
+    "last_access_time": 1795950159185
+  },
+  "b": {
+    "file_path": "./testdata/tmp-cache/persist-1795950159185/cache_57501019853102102101101549710150102101995197100554999555555535149535556102.bin",
+    "created_at": 1795950159185,
+    "expires_at": null,
+    "size_bytes": 7,
+    "access_count": 0,
+    "last_access_time": 1795950159185
+  }
+}

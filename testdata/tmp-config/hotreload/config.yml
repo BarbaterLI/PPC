@@ -1,0 +1,6 @@
+version: "12.0.1"
+core:
+  log_level: info
+tts:
+  voice: zh-CN-XiaoxiaoNeural
+  concurrency: 21

@@ -1,0 +1,12 @@
+[package]
+  cjc-version = "1.0.5"
+  name = "ppc_extensions"
+  version = "0.1.0"
+  output-type = "static"
+
+[dependencies]
+  ppc_core = { path = "../ppc_core" }
+  ppc_utils = { path = "../ppc_utils" }
+  ppc_yaml = { path = "../ppc_yaml" }
+  ppc_zip = { path = "../ppc_zip" }
+  ppc_cli_kit = { path = "../ppc_cli_kit" }

@@ -1,0 +1,9 @@
+[package]
+  cjc-version = "1.0.5"
+  name = "ppc_web"
+  version = "0.1.0"
+  output-type = "static"
+
+[dependencies]
+  ppc_core = { path = "../ppc_core" }
+  ppc_reliability = { path = "../ppc_reliability" }

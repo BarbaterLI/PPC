@@ -1,0 +1,6 @@
+[package]
+  cjc-version = "1.0.5"
+  name = "ppc_core"
+  version = "0.1.0"
+  output-type = "static"
+

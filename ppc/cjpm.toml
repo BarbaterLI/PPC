@@ -1,0 +1,22 @@
+[package]
+  cjc-version = "1.0.5"
+  name = "ppc"
+  version = "0.1.0"
+  output-type = "executable"
+
+[dependencies]
+  ppc_core = { path = "../ppc_core" }
+  ppc_utils = { path = "../ppc_utils" }
+  ppc_yaml = { path = "../ppc_yaml" }
+  ppc_zip = { path = "../ppc_zip" }
+  ppc_cli_kit = { path = "../ppc_cli_kit" }
+  ppc_ansi = { path = "../ppc_ansi" }
+  ppc_config = { path = "../ppc_config" }
+  ppc_reliability = { path = "../ppc_reliability" }
+  ppc_engines = { path = "../ppc_engines" }
+  ppc_text = { path = "../ppc_text" }
+  ppc_audio = { path = "../ppc_audio" }
+  ppc_executors = { path = "../ppc_executors" }
+  ppc_extensions = { path = "../ppc_extensions" }
+  ppc_distributed = { path = "../ppc_distributed" }
+  ppc_web = { path = "../ppc_web" }
