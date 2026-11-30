@@ -339,9 +339,15 @@ public class ConfigManager {
                     match (p[1]) {
                         case YamlValue.YMap(_) => applyConfigToDoc(doc, p[1], path)
                         case scalar =>
-                            // 改值失败 = 文档中不存在该键 → 段尾/整段追加（保注释）
-                            if (!doc.setValue(path, scalar)) {
-                                doc.appendValue(path, scalar)
+                            // 改值失败 = 文档中不存在该键 → 段尾/整段追加（保注释）。
+                            // YSeq 等复杂值在文档往返中可能不兼容 → 逐键容错：
+                            // 单键失败跳过（保留文件原值），不让整次 save 失败。
+                            try {
+                                if (!doc.setValue(path, scalar)) {
+                                    doc.appendValue(path, scalar)
+                                }
+                            } catch (_: Exception) {
+                                // 该键写回失败（复杂值/格式不兼容）→ 跳过
                             }
                     }
                 }

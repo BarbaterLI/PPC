@@ -16,13 +16,37 @@ import sys
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--voice", required=True)
+    ap.add_argument("--list-voices", action="store_true", help="输出全部音色 JSON（ShortName/Gender/Locale）")
+    ap.add_argument("--voice", default="")
     ap.add_argument("--rate", default="+0%")
     ap.add_argument("--volume", default="+0%")
     ap.add_argument("--pitch", default="+0Hz")
     ap.add_argument("--text-file", required=True)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+
+    if args.list_voices:
+        import json
+
+        async def listv() -> list:
+            import edge_tts
+            return await edge_tts.list_voices()
+
+        try:
+            voices = asyncio.run(listv())
+        except Exception as e:  # noqa: BLE001
+            print(f"list voices failed: {e}", file=sys.stderr)
+            return 4
+        out = [
+            {"ShortName": v["ShortName"], "Gender": v.get("Gender", ""), "Locale": v.get("Locale", "")}
+            for v in voices
+        ]
+        print(json.dumps(out, ensure_ascii=False))
+        return 0
+
+    if not args.voice:
+        print("--voice required (or --list-voices)", file=sys.stderr)
+        return 2
 
     try:
         with open(args.text_file, "rb") as f:

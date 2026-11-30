@@ -21,6 +21,7 @@ import std.fs.Directory
 import std.env.getWorkingDirectory
 import std.env.getVariable
 import std.env.setVariable
+import std.process.executeWithOutput
 import std.time.DateTime
 import std.sync.AtomicInt64
 import ppc_utils.isWindows
@@ -227,17 +228,17 @@ func convertHandler(r: ParseResult): Int64 {
     }
     // --preset：配置预设（balanced/conservative/aggressive → 并发/重试预算）
     let preset = r.opt(name: "preset") ?? "balanced"
-    if (preset != "balanced" && preset != "conservative" && preset != "aggressive") {
-        fmt.error("未知预设: ${preset}（可用: balanced/conservative/aggressive）")
+    if (preset != "balanced" && preset != "speed" && preset != "quality") {
+        fmt.error("未知预设: ${preset}（可用: speed/balanced/quality）")
         return Int64(EXIT_USAGE)
     }
-    if (preset == "conservative") {
-        cfg.concurrency = 2
-        cfg.maxRetries = 5
-    }
-    if (preset == "aggressive") {
+    if (preset == "speed") {
         cfg.concurrency = 8
         cfg.maxRetries = 2
+    }
+    if (preset == "quality") {
+        cfg.concurrency = 2
+        cfg.maxRetries = 5
     }
     // --one：单文件模式（单次无超时、无限重试）
     if (one) {
@@ -843,6 +844,7 @@ func splitHandler(r: ParseResult): Int64 {
     var idx = 1
     var volumeCount = 0
     var chapterCount = 0
+    var currentVolDir: Option<String> = None // 当前卷目录（层级模式下后续章节归属）
     for ((title, body) in chapters) {
         // 层级判定：hierarchical 且（标题含卷量词 或 命中 is_volume_rule 规则）→ 卷目录
         var isVolume = false
@@ -863,6 +865,7 @@ func splitHandler(r: ParseResult): Int64 {
             if (!exists(volDir)) {
                 Directory.create(volDir, recursive: true)
             }
+            currentVolDir = Some(volDir)
             // 卷标题行的内容归卷目录首文件
             let f = File.create("${volDir}/000卷首.txt")
             try {
@@ -872,7 +875,12 @@ func splitHandler(r: ParseResult): Int64 {
             }
         } else {
             chapterCount += 1
-            let f = File.create("${output}/${safe}.txt")
+            // 层级模式且有当前卷 → 章节写入卷目录；否则顶层
+            let chapterDir = match (currentVolDir) {
+                case Some(d) => d
+                case None => output
+            }
+            let f = File.create("${chapterDir}/${safe}.txt")
             try {
                 if (addSep) {
                     let sep = separatorLineOf(title)
@@ -926,35 +934,30 @@ func parseSplitCustomRules(spec: String): ?ArrayList<SplitCustomRule> {
         }
         text = readTextAuto(text).text
     }
-    // JSON 是 YAML 子集：走 YAML 解析（数组 of map）
+    // 标准 JSON 数组（stdx JsonValue；YAML 流式嵌套受限不适用）
     try {
-        match (parseYamlOrThrow(text)) {
-            case YamlValue.YSeq(items) =>
-                for (item in items) {
-                    match (item) {
-                        case YamlValue.YMap(pairs) =>
-                            let rule = SplitCustomRule()
-                            for ((k, v) in pairs) {
-                                match (v) {
-                                    case YamlValue.YStr(s) =>
-                                        if (k == "name" || k == "pattern" || k == "regex" || k == "title_pattern") {
-                                            if (k == "name") { rule.name = s }
-                                            if (k == "pattern") { rule.pattern = s }
-                                            if (k == "regex") { rule.regex = s }
-                                            if (k == "title_pattern") { rule.titlePattern = s }
-                                        }
-                                    case YamlValue.YBool(b) =>
-                                        if (k == "is_volume_rule") { rule.isVolumeRule = b }
-                                        if (k == "drop_preamble") { rule.dropPreamble = b }
-                                    case YamlValue.YInt(n) =>
-                                        if (k == "min_chapter_length") { rule.minChapterLength = n }
-                                    case _ => ()
+        let v = JsonValue.fromStr(text)
+        match (v.kind()) {
+            case JsonKind.JsArray =>
+                let ja = v.asArray()
+                for (i in 0..ja.size()) {
+                    match (ja.get(i)) {
+                        case Some(item) =>
+                            if (jsonKindIsObjLocal(item)) {
+                                let obj = item.asObject()
+                                let rule = SplitCustomRule()
+                                rule.name = jStrLocal(obj, "name")
+                                rule.pattern = jStrLocal(obj, "pattern")
+                                rule.regex = jStrLocal(obj, "regex")
+                                rule.titlePattern = jStrLocal(obj, "title_pattern")
+                                rule.isVolumeRule = jBoolLocal(obj, "is_volume_rule")
+                                rule.dropPreamble = jBoolLocal(obj, "drop_preamble")
+                                rule.minChapterLength = jIntLocal(obj, "min_chapter_length")
+                                if (rule.pattern.size > 0 || rule.regex.size > 0) {
+                                    out.add(rule)
                                 }
                             }
-                            if (rule.pattern.size > 0 || rule.regex.size > 0) {
-                                out.add(rule)
-                            }
-                        case _ => ()
+                        case None => ()
                     }
                 }
             case _ => return None
@@ -1076,7 +1079,7 @@ func configHandler(r: ParseResult): Int64 {
             fmt.message("success", "已重置为预设 ${preset}${if (factory) { "（出厂模板）" } else { "" }}")
             return Int64(EXIT_SUCCESS)
         }
-        fmt.error("重置失败：未知预设 ${preset}（可用: balanced/conservative/aggressive）")
+        fmt.error("重置失败：未知预设 ${preset}（可用: speed/balanced/quality）")
         return Int64(EXIT_GENERAL)
     }
     if (action == "export") {
@@ -1200,7 +1203,11 @@ func renderYamlKey(sb: StringBuilder, key: String, v: YamlValue, depth: Int64): 
                 }
             }
         case YamlValue.YStr(s) =>
-            sb.append("${pad}${key}: ${s}\n")
+            if (s.startsWith("{") || s.startsWith("[") || s.contains(": ") || s.contains(" #")) {
+                sb.append("${pad}${key}: \"${s}\"\n")
+            } else {
+                sb.append("${pad}${key}: ${s}\n")
+            }
         case YamlValue.YInt(n) =>
             sb.append("${pad}${key}: ${n}\n")
         case YamlValue.YFloat(f) =>
@@ -1329,14 +1336,22 @@ func doctorHandler(r: ParseResult): Int64 {
         encOk = false
     }
     if (encOk) { ok("编码探测", "OK") } else { items.add(("编码探测", "跳过（无语料）")) }
-    // 12. 断点检查点读写
+    // 12. 断点检查点读写（临时目录固定路径，检查与写入一致）
     var cpOk = false
     try {
-        let cp = CheckpointData("/tmp/ppc-doctor-cp-${Int64(benchNowMs())}")
+        let cpDir = "/tmp/ppc-doctor-cp"
+        try {
+            if (exists("${cpDir}/checkpoint.json")) {
+                remove("${cpDir}/checkpoint.json", recursive: true)
+            }
+        } catch (_: Exception) {
+            ()
+        }
+        let cp = CheckpointData(cpDir)
         let t = CheckpointTask("doctor-task", "in.txt", "out.mp3", status: TaskStatus.Completed)
         cp.upsert(t)
         cp.save()
-        cpOk = exists("/tmp/ppc-doctor-cp/checkpoint.json")
+        cpOk = exists("${cpDir}/checkpoint.json")
     } catch (_: Exception) {
         cpOk = false
     }
@@ -1385,8 +1400,11 @@ func platformLabel(): String {
 // voices：常用音色（离线清单；完整列表需联网）
 func voicesHandler(r: ParseResult): Int64 {
     let fmt = OutputFormatter(currentMode())
-    // 联网拉取全列表（对齐 Python edge_tts.list_voices）；失败回退内置常用表
-    let online = fetchVoicesOnline()
+    // 联网拉取全列表（对齐 Python edge_tts.list_voices）；stdx → Python → 内置三级回退
+    var online = fetchVoicesOnline()
+    if (online.isNone()) {
+        online = fetchVoicesViaPython()
+    }
     let (voiceList, title): (ArrayList<(String, String)>, String) = match (online) {
         case Some(list) =>
             var vl = ArrayList<(String, String)>()
@@ -1459,6 +1477,33 @@ func fetchVoicesOnline(): ?ArrayList<(String, String)> {
     } finally {
         client.close()
     }
+    return parseVoicesJson(body)
+}
+
+// Python edge-tts 拉取音色列表（stdx TLS 指纹被拒时的回退；fallback 原则）
+func fetchVoicesViaPython(): ?ArrayList<(String, String)> {
+    let script = "${getVariable("PPC_HOME") ?? "/home/z/my-project/ppc-cj"}/scripts/edge_fallback.py"
+    if (!exists(script)) {
+        return None
+    }
+    let py = getVariable("PPC_PYTHON") ?? "python3"
+    var out: Array<UInt8> = Array<UInt8>(0, { _: Int64 => 0u8 })
+    var code: Int64 = -1
+    try {
+        let (c, o, _) = executeWithOutput(py, [script, "--list-voices"])
+        code = c
+        out = o
+    } catch (_: Exception) {
+        return None
+    }
+    if (code != 0) {
+        return None
+    }
+    return parseVoicesJson(String.fromUtf8(out))
+}
+
+// 音色 JSON（[{ShortName,Gender,Locale}]）→ (音色, 说明) 列表
+func parseVoicesJson(body: String): ?ArrayList<(String, String)> {
     let out = ArrayList<(String, String)>()
     try {
         let v = JsonValue.fromStr(body)
@@ -2419,15 +2464,15 @@ func aiAssignHandler(r: ParseResult): Int64 {
     }
     // --preset：配置预设（balanced/conservative/aggressive；影响 LLM 超时与重试预算）
     let preset = r.opt(name: "preset") ?? "balanced"
-    if (preset != "balanced" && preset != "conservative" && preset != "aggressive") {
-        fmt.error("未知预设: ${preset}（可用: balanced/conservative/aggressive）")
+    if (preset != "balanced" && preset != "speed" && preset != "quality") {
+        fmt.error("未知预设: ${preset}（可用: speed/balanced/quality）")
         return Int64(EXIT_USAGE)
     }
     var cfg = buildLlmConfig(r)
-    if (preset == "conservative") {
+    if (preset == "quality") {
         cfg.timeoutSecs = cfg.timeoutSecs * 2
     }
-    if (preset == "aggressive") {
+    if (preset == "speed") {
         cfg.timeoutSecs = cfg.timeoutSecs / 2
     }
     // --main-roles：主要角色→音色（'角色=音色,角色=音色' / JSON / 文件路径）
@@ -3235,5 +3280,30 @@ func attach(reg: CommandRegistry, path: String, handler: (ParseResult) -> Int64)
         case Some(old) =>
             let _ = reg.replace(parent: "", spec: specWithHandler(old, handler))
         case None => ()
+    }
+}
+
+
+// JSON 布尔键（缺省 false）
+func jBoolLocal(obj: JsonObject, key: String): Bool {
+    match (obj.get(key)) {
+        case Some(v) =>
+            match (v.kind()) {
+                case JsonKind.JsBool => v.asBool().getValue()
+                case _ => false
+            }
+        case None => false
+    }
+}
+
+// JSON 整数键（缺省 0）
+func jIntLocal(obj: JsonObject, key: String): Int64 {
+    match (obj.get(key)) {
+        case Some(v) =>
+            match (v.kind()) {
+                case JsonKind.JsInt => v.asInt().getValue()
+                case _ => 0
+            }
+        case None => 0
     }
 }
