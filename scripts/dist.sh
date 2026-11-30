@@ -15,7 +15,7 @@ OUT="${ROOT}/dist"
 VER="$(date +%Y%m%d)"
 NAME="ppc-cangjie-${VER}-linux-x64"
 PKG="${OUT}/${NAME}"
-STDX="/home/z/my-project/cangjie-stdx/cangjie-stdx-linux-x64-1.0.5.1/dynamic/stdx"
+STDX="/home/z/my-project/cangjie-stdx/linux_x86_64_cjnative/dynamic/stdx"
 RT="/home/z/my-project/cangjie/runtime/lib/linux_x86_64_cjnative"
 
 MINIMAL=0
@@ -42,6 +42,7 @@ echo "[dist] 黄金语料（doctor/对拍）"
 mkdir -p "${PKG}/testdata"
 cp -r "${ROOT}/testdata/mp3" "${PKG}/testdata/"
 cp -r "${ROOT}/testdata/zipgolden" "${PKG}/testdata/"
+cp -r "${ROOT}/testdata/encoding" "${PKG}/testdata/" 2>/dev/null || true
 cp "${ROOT}"/testdata/*.yml "${PKG}/testdata/" 2>/dev/null || true
 cp "${ROOT}"/testdata/*.golden.txt "${PKG}/testdata/" 2>/dev/null || true
 

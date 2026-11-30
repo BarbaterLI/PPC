@@ -67,6 +67,7 @@ import ppc_text.renderMarkers
 import std.io.StringReader
 import stdx.log.NoopLogger
 import stdx.net.http.Client
+import stdx.net.tls.TlsClientConfig
 import stdx.net.http.ClientBuilder
 import stdx.net.http.HttpRequestBuilder
 import stdx.net.http.HttpRequest as StdHttpRequest
@@ -1268,11 +1269,15 @@ func doctorHandler(r: ParseResult): Int64 {
     } else {
         items.add(("配置文件", "未找到（将用默认配置）"))
     }
-    // 5. 音频黄金语料
+    // 5. 音频黄金语料（缺失/损坏 → 降级为 fail 而非崩溃）
     let golden = "${root}/testdata/mp3/s1_1.mp3"
-    match (probeMp3File(golden)) {
-        case Some(p) => ok("音频探测", "OK (${p.frameCount} 帧)")
-        case None => fail("音频探测", "缺失黄金语料")
+    try {
+        match (probeMp3File(golden)) {
+            case Some(p) => ok("音频探测", "OK (${p.frameCount} 帧)")
+            case None => fail("音频探测", "缺失黄金语料")
+        }
+    } catch (_: Exception) {
+        fail("音频探测", "黄金语料读取异常")
     }
     // 6. YAML 黄金语料往返
     var yamlOk = false
@@ -1341,8 +1346,8 @@ func doctorHandler(r: ParseResult): Int64 {
     try {
         let cpDir = "/tmp/ppc-doctor-cp"
         try {
-            if (exists("${cpDir}/checkpoint.json")) {
-                remove("${cpDir}/checkpoint.json", recursive: true)
+            if (exists(cpDir)) {
+                remove(cpDir, recursive: true) // 清残留（前次状态文件干扰探测）
             }
         } catch (_: Exception) {
             ()
@@ -1356,10 +1361,11 @@ func doctorHandler(r: ParseResult): Int64 {
         cpOk = false
     }
     if (cpOk) { ok("断点检查点", "OK") } else { fail("断点检查点", "读写异常") }
-    // 13. 扩展内置三包
+    // 13. 扩展内置三包（开发仓 testdata/ppcext/ 或 dist 包 extensions/）
     var extCount = 0
     for (name in ["balcon", "blb2txt", "fanqie"]) {
-        if (exists("${root}/testdata/ppcext/${name}.ppcext.zip")) {
+        if (exists("${root}/testdata/ppcext/${name}.ppcext.zip") ||
+            exists("${root}/extensions/${name}.ppcext.zip")) {
             extCount += 1
         }
     }
@@ -1865,7 +1871,9 @@ func normalizeEndpoint(m: String): String {
 
 // stdx HTTP 小助手（dist 命令共用）
 func stdxClient(): Client {
-    ClientBuilder().noProxy().logger(NoopLogger()).build()
+    // HTTPS 必须 TLS 配置（缺省 TlsClientConfig 会报
+    // "TLS must be configured when HTTPS requests are sent"）
+    ClientBuilder().noProxy().tlsConfig(TlsClientConfig()).logger(NoopLogger()).build()
 }
 
 func stdxGet(url: String): StdHttpRequest {
@@ -3210,7 +3218,9 @@ func projectRootCli(): String {
     var dir = getWorkingDirectory().toString()
     var i = 0
     while (i < 8) {
-        if (exists("${dir}/cjpm.toml") && exists("${dir}/testdata")) {
+        // 开发仓布局（cjpm.toml + testdata）或 dist 包布局（bin/ + testdata/）
+        if ((exists("${dir}/cjpm.toml") && exists("${dir}/testdata")) ||
+            (exists("${dir}/bin/ppc") && exists("${dir}/testdata"))) {
             return dir
         }
         var idx = -1

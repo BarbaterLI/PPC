@@ -1,0 +1,22 @@
+{
+ "sample_utf8.txt": {
+  "encoding": "utf-8",
+  "text": "第一章 起风了\n\n番外：旧钟楼下的猫。\n"
+ },
+ "sample_gbk.txt": {
+  "encoding": "gb18030",
+  "text": "第二章 变奏\n\n“引号”与《书名》测试。\n"
+ },
+ "sample_utf16le.txt": {
+  "encoding": "utf-16-le",
+  "text": "第三章 无信标的灯塔\n\nWindows 记事本 Unicode 另存样本。\n"
+ },
+ "sample_utf16be.txt": {
+  "encoding": "utf-16-be",
+  "text": "第四章 潮汐表\n\n大端序样本。\n"
+ },
+ "sample_utf16bom.txt": {
+  "encoding": "utf-16",
+  "text": "第五章 带信标的航线\n\nBOM 开头 UTF-16。\n"
+ }
+}
