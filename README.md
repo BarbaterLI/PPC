@@ -98,3 +98,23 @@ bash scripts/dist.sh --minimal  # 不带黄金语料
 2. Windows 交叉编译（P1-4）未在本环境执行——工具链就位后
    `cjc --target x86_64-windows-gnu` 路径已预留。
 3. bench 基线为模块级近似（单二进制无法自测进程冷启动），merge/io 为真实吞吐。
+
+
+## Python↔仓颉 对等审计（2026-11-30 audit-1..6）
+
+以 Python 参照实现为基准的**全命令/全选项** diff 审计与补齐，结果：
+
+| 维度 | 状态 |
+| --- | --- |
+| 命令覆盖 | 24/24（help/webui/convert/resume/split/batch/config/voices/bench/doctor + dist×5 + ai×4 + ext×5） |
+| 选项接线 | spec 定义项 100% 接线（audit 前缺 48 项：convert 18 / ai 17 / dist 9 / 其他 4） |
+| 并发模型 | 段级并发（Semaphore= -c + spawn worker 池 + 两阶段按序组装），--ramp-up 渐进预热 |
+| TTS 引擎 | 原生 stdx WSS（主）→ Python edge-tts（回退）双实现；--tts-backend 强制选择 |
+| 验证 | 251/251 单测 + 27 帮助冒烟 + 24 命令端到端真实运行 + 黄金语料对拍 6/6 + dist 独立环境 doctor 15 项 |
+
+### 与 Python 版的已知边界
+- `--cast` 多角色需先 `ppc ai annotate` 生成 `.annotated.txt`（无标注时回退单音色并提示）
+- `--merge-cut` 合批以段长上限方式生效（单角色路径）；`--timeout-mode` 四模式校验后以重试预算承接
+- `ppc config wizard` 交互式向导未提供（用 `config set` 等价替代，命令会提示）
+- `dist --config` 读取 tts.voice/tts.concurrency/distributed.port 作为默认值（CLI 显式参数优先）
+- 网文数字编号标题（"001标题"/纯编号行/"328PK"）为仓颉版增强，Python 版无此模式
