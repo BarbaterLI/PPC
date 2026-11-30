@@ -1,6 +1,48 @@
 # CHANGELOG（仓颉重写线）
 
+## 2026-11-30 — Python↔仓颉全面对等审计（audit-1..5）
+
+以 Python 参照实现（src/ 224 py，24 命令）为基准的全命令/全选项 diff 审计与补齐。
+
+### audit-3 段级并发模型（架构补齐）
+- TTSExecutor 段循环并发化：Semaphore 限流（= -c 并发数）+ spawn worker 池
+  两阶段组装（并发合成 → 按序 SRT 偏移/checkpoint 推进），对齐 Python asyncio 并发
+- `--ramp-up` 信号量渐进预热（1 → N 许可，规避风控）
+- EdgeTtsClient Random 并发锁（连接 ID 碰撞防护）
+- 实测：4 段并发 35s/章（串行 45s+）
+
+### audit-2 convert 18 选项全接线
+- `--one`（无限重试）/`--resume`（checkpoint 开关）/`-R`（递归保目录结构）
+- `--book`/`--book-title`（零解码整书装配，ID3v2 CTOC+CHAP 内嵌章节）
+- `--cast`（多角色提示链）/`--strip-attribution`/`--merge-cut`/`--subtitles`
+- `--timeout`/`--timeout-mode`/`--timeout-multiplier`/`--preset`（speed/balanced/quality）
+- `--tts-backend`（auto/builtin/env → 环境变量控制回退策略）
+- `--ramp-up`/`--keep-segment-cache`（默认清 .segs）
+
+### audit-1 全命令选项接线（48 项）
+- dist 五命令：--config（YAML 默认值）/--port/--concurrency/--add-worker/--save/--export/--timeout
+- ai 四命令：--recursive/--preset/--cast/--main-roles/--max-calls/token 预算/--network
+- config 九动作：show/get/set/reset/export/import/init/path/wizard（+--temp/--factory/--full）
+- split：--preset/--custom-rules（JSON 规则：pattern/regex/is_volume_rule/drop_preamble）
+  -H 卷章层级（卷目录归属）
+- batch：对齐 Python 音频归档语义（batches/batch_001 + archives/按卷，-b/-d/-g）
+- voices：联网拉取全列表（stdx → Python edge-tts → 内置三级回退）
+- doctor 第 15 项网络可达探测（--no-network 跳过）/ webui --debug / ext create -o
+
+### 冒烟修复（既有 bug）
+- ppc_config applyConfigToDoc：YSeq 值容错（修复文件存在时 reset/import 失败）
+- YAML 导出：{...} 流式形态与含冒号值加引号保护
+- doctor 检查点探测路径一致性
+- 章节标题识别：网文数字编号（001标题 / 纯编号行 / 328PK / 标题含 ？！，）
+
+### 验证
+- 251/251 单测全绿；27 命令 --help 冒烟 0 崩溃
+- 端到端真实运行：convert（并发+SRT 时间戳）/split 层级/batch 归档/dist 全链路
+  （node+master+add-node+status+convert 落盘 MP3）/config 全动作/ext 安装往返/ai discover 召回
+- 黄金语料对拍 6/6 PASS（MP3 35 行/ZIP 19 条/YAML 149+11+18 键/编码语料）
+
 ## 2026-11-30 — M0→M5 全量完成（G5/Linux 达成）
+
 
 ### T5.7 文档与清账（本提交）
 - README 重写为完成态（17 包/251 用例/命令矩阵/打包说明/fallback 原则/已知边界）
