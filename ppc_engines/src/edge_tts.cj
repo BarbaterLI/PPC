@@ -541,12 +541,20 @@ public class EdgeTtsClient {
     // boundary 事件（SRT 字幕时间戳不可用，见 README 已知边界）。
     public func synthesize(text: String): SynthesisResult {
         let useFallback = getVariable("PPC_EDGE_FORCE_FALLBACK") == Some("1")
+        // --tts-backend builtin（PPC_EDGE_NO_FALLBACK=1）：只用原生 stdx 引擎，失败直接上抛（不回退）
+        let noFallback = getVariable("PPC_EDGE_NO_FALLBACK") == Some("1")
         if (!useFallback) {
             try {
                 return this.synthesizeNative(text)
             } catch (e: Exception) {
+                if (noFallback) {
+                    throw e
+                }
                 this.logger.warn("edge-tts native path failed (${e.message}), falling back to Python engine")
             }
+        }
+        if (noFallback && !useFallback) {
+            throw NoAudioReceivedException("builtin engine failed and fallback disabled (tts-backend=builtin)")
         }
         return synthesizeViaPython(text, config: this.config, logger: this.logger)
     }

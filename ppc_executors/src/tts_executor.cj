@@ -16,6 +16,7 @@ import std.collection.ArrayList
 import std.fs.File
 import std.fs.Directory
 import std.fs.exists
+import std.fs.remove
 import std.fs.removeIfExists
 import std.time.DateTime
 import ppc_audio.concatMp3Files
@@ -27,6 +28,7 @@ import ppc_reliability.executeWithCircuitRetry
 import ppc_reliability.createTtsRetryPolicy
 import ppc_text.TextSegmenter
 import ppc_text.trimSpaces
+import ppc_text.stripAttribution
 import std.convert.Parsable
 import ppc_utils.readTextAuto
 
@@ -49,7 +51,7 @@ public class TTSExecutor {
             case Some(p) => p
             case None =>
                 var p = RetryPolicy(createTtsRetryPolicy())
-                p.config.maxRetries = config.maxRetries
+                p.config.maxRetries = if (config.unlimitedRetry) { 1000000 } else { config.maxRetries }
                 p.config.baseDelay = config.retryBaseDelayMs / 1000.0
                 p
         }
@@ -82,9 +84,11 @@ public class TTSExecutor {
         if (trimSpaces(text).size == 0) {
             return ExecutionResult.fail("文本内容为空", errorCode: "EMPTY_CONTENT")
         }
+        // --strip-attribution：剥掉「李明说道：」类归属语（对齐 Python）
+        let srcText = if (this.config.stripAttribution) { stripAttribution(text) } else { text }
         // 分段
         let seg = TextSegmenter()
-        let segments = seg.split(text, this.config.segmentMaxLength)
+        let segments = seg.split(srcText, this.config.segmentMaxLength)
         if (segments.size == 0) {
             return ExecutionResult.fail("文本内容为空", errorCode: "EMPTY_CONTENT")
         }
@@ -207,6 +211,16 @@ public class TTSExecutor {
         }
         this.checkpoint.markCompleted(taskId)
         this.quarantine.remove(taskId)
+        // --keep-segment-cache 未开启时清理段工作目录（对齐 Python 默认清理）
+        if (!this.config.keepSegmentCache) {
+            try {
+                if (exists(workDir)) {
+                    remove(workDir, recursive: true)
+                }
+            } catch (_: Exception) {
+                // 清理失败不影响主流程
+            }
+        }
         m.durationSec = Float64(nowMsExec() - startMs) / 1000.0
         if (exists(outputPath)) {
             m.bytesProcessed = File.readFrom(outputPath).size

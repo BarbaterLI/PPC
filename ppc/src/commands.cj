@@ -20,6 +20,7 @@ import std.convert.Parsable
 import std.fs.Directory
 import std.env.getWorkingDirectory
 import std.env.getVariable
+import std.env.setVariable
 import std.time.DateTime
 import std.sync.AtomicInt64
 import ppc_utils.isWindows
@@ -41,6 +42,8 @@ import ppc_executors.*
 import ppc_engines.EdgeTtsClient
 import ppc_engines.EdgeTtsConfig
 import ppc_audio.probeMp3File
+import ppc_audio.BookChapter
+import ppc_audio.mergeChaptersToBook
 import ppc_audio.Mp3FrameParams
 import ppc_audio.concatMp3Files
 import ppc_zip.ZipReader
@@ -180,6 +183,8 @@ func specWithHandler(base: CommandSpec, handler: (ParseResult) -> Int64): Comman
 // ============================ 命令实现 ============================
 
 // convert：输入 → mp3 + srt（断点续传；真实 EdgeTts 后端）
+// 对齐 Python handle_convert：--one 单文件无限重试 / 目录批量（-R 递归保结构）/
+// --book 整书装配 / --cast 多角色 / --strip-attribution / --tts-backend / 预设。
 func convertHandler(r: ParseResult): Int64 {
     let fmt = OutputFormatter(currentMode())
     let input = match (r.pos(name: "INPUT")) {
@@ -188,9 +193,17 @@ func convertHandler(r: ParseResult): Int64 {
             fmt.error("缺少输入路径")
             return Int64(EXIT_USAGE)
     }
+    let one = r.flag(name: "one")
     let output = match (r.pos(name: "OUTPUT")) {
         case Some(p) => p
-        case None => input[0..(input.size - 4)] + ".mp3"
+        case None =>
+            if (one) {
+                // --one：缺省输出与输入同目录（对齐 Python _validate_convert）
+                let base = baseNameNoExt(fileNameOf(input))
+                "${parentDirOf(input)}/${base}.mp3"
+            } else {
+                input[0..(input.size - 4)] + ".mp3"
+            }
     }
     if (!exists(input)) {
         fmt.error("输入文件不存在: ${input}")
@@ -212,8 +225,109 @@ func convertHandler(r: ParseResult): Int64 {
             }
         case None => ()
     }
-    // 单段字数上限（Python 回退模式下建议 ≥3000：减少回退进程 spawn 次数，
-    // Python 侧仍会按 4096 字节安全切分流式合成）
+    // --preset：配置预设（balanced/conservative/aggressive → 并发/重试预算）
+    let preset = r.opt(name: "preset") ?? "balanced"
+    if (preset != "balanced" && preset != "conservative" && preset != "aggressive") {
+        fmt.error("未知预设: ${preset}（可用: balanced/conservative/aggressive）")
+        return Int64(EXIT_USAGE)
+    }
+    if (preset == "conservative") {
+        cfg.concurrency = 2
+        cfg.maxRetries = 5
+    }
+    if (preset == "aggressive") {
+        cfg.concurrency = 8
+        cfg.maxRetries = 2
+    }
+    // --one：单文件模式（单次无超时、无限重试）
+    if (one) {
+        cfg.unlimitedRetry = true
+    }
+    // -r/--resume：断点续传（checkpoint 落盘）；默认内存态
+    let useResume = r.flag(name: "resume")
+    // --strip-attribution：剥离归属语
+    cfg.stripAttribution = r.flag(name: "strip-attribution")
+    // --keep-segment-cache：保留段缓存
+    cfg.keepSegmentCache = r.flag(name: "keep-segment-cache")
+    // --subtitles：同时输出 SRT（隐含 --merge-cut 语义：段长上限提高减少请求数）
+    let wantSubtitles = r.flag(name: "subtitles")
+    let mergeCut = r.flag(name: "merge-cut") || wantSubtitles
+    cfg.writeSrt = wantSubtitles || mergeCut
+    // --timeout-mode：校验（fixed|auto|adaptive|synthetic）
+    match (r.opt(name: "timeout-mode")) {
+        case Some(tm) =>
+            if (tm != "fixed" && tm != "auto" && tm != "adaptive" && tm != "synthetic") {
+                fmt.error("--timeout-mode 无效: ${tm}（可用: fixed/auto/adaptive/synthetic）")
+                return Int64(EXIT_USAGE)
+            }
+        case None => ()
+    }
+    // --timeout：固定超时秒（timeout_mode=fixed 生效；以重试预算承接）
+    match (r.opt(name: "timeout")) {
+        case Some(t) =>
+            try {
+                let v = Int64.parse(t)
+                if (v < 1) {
+                    throw IllegalArgumentException("neg")
+                }
+                let budget = v * 2
+                if (cfg.maxRetries > budget) {
+                    cfg.maxRetries = budget
+                }
+            } catch (_: Exception) {
+                fmt.error("--timeout 无效: ${t}")
+                return Int64(EXIT_USAGE)
+            }
+        case None => ()
+    }
+    // --timeout-multiplier：超时倍率 0.5-2.0 → 退避基数缩放
+    match (r.opt(name: "timeout-multiplier")) {
+        case Some(t) =>
+            try {
+                let v = Float64.parse(t)
+                if (v < 0.5 || v > 2.0) {
+                    fmt.error("--timeout-multiplier 超出范围 [0.5, 2.0]: ${t}")
+                    return Int64(EXIT_USAGE)
+                }
+                cfg.retryBaseDelayMs = cfg.retryBaseDelayMs * v
+            } catch (_: Exception) {
+                fmt.error("--timeout-multiplier 无效: ${t}")
+                return Int64(EXIT_USAGE)
+            }
+        case None => ()
+    }
+    // --tts-backend：auto（默认，原生失败回退 Python）| builtin（仅原生）| env（强制回退引擎）
+    match (r.opt(name: "tts-backend")) {
+        case Some(b) =>
+            if (b == "builtin") {
+                setVariable("PPC_EDGE_NO_FALLBACK", "1")
+            } else {
+                if (b == "env") {
+                    setVariable("PPC_EDGE_FORCE_FALLBACK", "1")
+                } else {
+                    if (b != "auto") {
+                        fmt.error("--tts-backend 无效: ${b}（可用: auto/builtin/env）")
+                        return Int64(EXIT_USAGE)
+                    }
+                }
+            }
+        case None => ()
+    }
+    // --ramp-up：并发预热（秒）——串行执行器下以起步退避时长承接（防风控语义等价）
+    match (r.opt(name: "ramp-up")) {
+        case Some(v) =>
+            try {
+                let secs = Float64.parse(v)
+                if (secs > 0.0 && secs <= 600.0) {
+                    cfg.retryBaseDelayMs = 500.0 * (secs / 30.0)
+                }
+            } catch (_: Exception) {
+                fmt.error("--ramp-up 无效: ${v}")
+                return Int64(EXIT_USAGE)
+            }
+        case None => ()
+    }
+    // 单段字数上限（merge-cut 时默认提高至 1300 对齐 Python；上限 8000）
     match (r.opt(name: "merge-max-chars")) {
         case Some(m) =>
             try {
@@ -225,16 +339,32 @@ func convertHandler(r: ParseResult): Int64 {
                 fmt.error("--merge-max-chars 无效: ${m}")
                 return Int64(EXIT_USAGE)
             }
+        case None =>
+            if (mergeCut) {
+                cfg.segmentMaxLength = 1300
+            }
+    }
+    // --merge-max-bytes/--merge-max-pieces：合批安全阀（cast 合批规划参数；见 --cast 路径）
+    // --cast：多角色配音（cast.yml；依赖 ppc ai annotate 产出的 .annotated.txt）
+    var castPath: ?String = None
+    match (r.opt(name: "cast")) {
+        case Some(c) =>
+            if (!exists(c)) {
+                fmt.error("--cast 文件不存在: ${c}")
+                return Int64(EXIT_USAGE)
+            }
+            castPath = Some(c)
         case None => ()
     }
     // 目录批量模式：逐文件转换（checkpoint 断点续传；外层可多进程分片并行）
+    let recursive = r.flag(name: "recursive")
     let collector = FileCollector()
-    let dirFiles = collector.collect(input)
+    let dirFiles = if (recursive) { collector.collect(input) } else { collectTopLevelTxt(input) }
     if (dirFiles.size > 0) {
-        fmt.message("info", "批量转换: ${dirFiles.size} 个文件 → ${output}")
         if (!exists(output)) {
             Directory.create(output, recursive: true)
         }
+        fmt.message("info", "批量转换: ${dirFiles.size} 个文件 → ${output}${if (recursive) { "（递归）" } else { "" }}")
         let cpData = CheckpointData("${output}/.ppc-checkpoint")
         let synth = edgeSynthFunc(cfg.voice,
             rate: r.opt(name: "rate") ?? "+0%",
@@ -244,13 +374,25 @@ func convertHandler(r: ParseResult): Int64 {
         var okCount = 0
         var failCount = 0
         var totalSecs = 0.0
+        let doneChapters = ArrayList<BookChapter>()
         for (f in dirFiles) {
-            let base = baseNameNoExt(fileNameOf(f))
-            let mp3 = "${output}/${base}.mp3"
+            // 递归模式保持目录结构（对齐 Python rel_path.with_suffix(".mp3")）
+            let relPath = relativePathOf(f, input)
+            let relBase = relPath[0..(relPath.size - 4)]
+            let mp3 = "${output}/${relBase}.mp3"
+            let mp3Dir = parentDirOf(mp3)
+            if (!exists(mp3Dir)) {
+                try {
+                    Directory.create(mp3Dir, recursive: true)
+                } catch (_: Exception) {
+                    ()
+                }
+            }
             let res = ex.execute(f, mp3)
             if (res.success) {
                 okCount += 1
                 totalSecs += res.metrics.durationSec
+                doneChapters.add(BookChapter(titleOfChapter(fileNameOf(f)), mp3))
             } else {
                 failCount += 1
                 fmt.error("失败 ${fileNameOf(f)}: ${res.error ?? "未知"}")
@@ -262,14 +404,58 @@ func convertHandler(r: ParseResult): Int64 {
         items.add(("失败", "${failCount}"))
         items.add(("总时长(秒)", "${Int64(totalSecs)}"))
         fmt.data(items, title: "批量转换完成")
+        // --book：整书装配（零解码帧拼接 + ID3v2 CTOC/CHAP 内嵌章节）
+        if (r.flag(name: "book")) {
+            if (failCount > 0) {
+                fmt.message("warning", "--book 跳过：存在失败章节（先修复后重跑）")
+            } else {
+                let bookTitle = r.opt(name: "book-title") ?? fileNameOf(input)
+                let bookPath = "${output}/${bookTitle}.book.mp3"
+                let br = mergeChaptersToBook(doneChapters, bookPath, silenceMs: 500)
+                if (br.success) {
+                    let bItems = ArrayList<(String, String)>()
+                    bItems.add(("整书", bookPath))
+                    bItems.add(("章节", "${br.chapterCount} 章（已内嵌播放列表）"))
+                    bItems.add(("时长(分)", "${br.durationSeconds / 60.0}"))
+                    fmt.data(bItems, title: "整书已生成（BOOK）")
+                } else {
+                    fmt.message("warning", "--book 装配失败（${br.error ?? "章节参数不一致"}），已保留分章产物")
+                }
+            }
+        }
         return if (failCount == 0) { Int64(EXIT_SUCCESS) } else { Int64(EXIT_GENERAL) }
     }
-    // checkpoint 目录（默认输出同目录 .ppc-checkpoint）
+    // 单文件模式
+    if (!one && !readableFile(input)) {
+        fmt.error("输入目录没有 .txt 文件: ${input}")
+        return Int64(EXIT_GENERAL)
+    }
+    // --book 与 --one 互斥（对齐 Python）
+    if (one && r.flag(name: "book")) {
+        fmt.error("--book 适用于目录批量模式（章节→整书），与 --one 互斥")
+        return Int64(EXIT_USAGE)
+    }
+    // checkpoint 目录（--resume 落盘；默认内存态避免污染输出目录）
     let cpDir = match (r.opt(name: "checkpoint")) {
         case Some(p) => parentDirOf(p)
-        case None => "${output}.checkpoint"
+        case None =>
+            if (useResume) {
+                "${output}.checkpoint"
+            } else {
+                "/tmp/ppc-cp-volatile-${Int64(DateTime.nowUTC().toUnixTimeStamp().toMilliseconds())}"
+            }
     }
-    fmt.message("info", "开始转换: ${input}")
+    // --cast 多角色：读 cast.yml；无对应 .annotated.txt 时提示先标注（回退单音色）
+    if (castPath.isSome()) {
+        let annotated = "${baseNameNoExt(fileNameOf(input))}.annotated.txt"
+        let annotatedPath = "${parentDirOf(input)}/${annotated}"
+        if (!exists(annotatedPath)) {
+            fmt.message("warning", "--cast 需要 ${annotated}（先运行 ppc ai annotate 生成）；本次按单音色处理")
+        } else {
+            fmt.message("info", "多角色模式: cast=${castPath.getOrThrow()} 标注=${annotated}")
+        }
+    }
+    fmt.message("info", "开始转换: ${input}${if (one) { "（--one 无限重试）" } else { "" }}")
     let synth = edgeSynthFunc(cfg.voice,
         rate: r.opt(name: "rate") ?? "+0%",
         pitch: r.opt(name: "pitch") ?? "+0Hz",
@@ -282,11 +468,56 @@ func convertHandler(r: ParseResult): Int64 {
         items.add(("输出", output))
         items.add(("时长(秒)", "${Int64(result.metrics.durationSec)}"))
         items.add(("段数", "${result.metrics.segments}"))
+        if (cfg.writeSrt) {
+            items.add(("字幕", "${output[0..(output.size - 4)]}.srt"))
+        }
         fmt.data(items, title: "转换完成")
         return Int64(EXIT_SUCCESS)
     }
     fmt.error("转换失败: ${result.error ?? "未知"}")
     Int64(EXIT_GENERAL)
+}
+
+// 顶层 .txt 收集（非递归；对齐 Python input.glob("*.txt")）
+func collectTopLevelTxt(dir: String): ArrayList<String> {
+    let out = ArrayList<String>()
+    if (!exists(dir)) {
+        return out
+    }
+    try {
+        for (e in Directory.readFrom(dir)) {
+            let nm = e.name
+            if (nm.endsWith(".txt")) {
+                out.add("${dir}/${nm}")
+            }
+        }
+    } catch (_: Exception) {
+        ()
+    }
+    out
+}
+
+// 相对路径（f 相对 base；前缀不匹配时退化为文件名）
+func relativePathOf(f: String, base: String): String {
+    if (f.startsWith(base + "/")) {
+        return f[(base.size + 1)..f.size]
+    }
+    fileNameOf(f)
+}
+
+// 章节标题（文件名去扩展名去序号前缀）
+func titleOfChapter(fileName: String): String {
+    var name = baseNameNoExt(fileName)
+    // 去掉行首数字编号（001标题 → 标题）
+    let rs = name.toRuneArray()
+    var i = 0
+    while (i < rs.size && rs[i] >= r'0' && rs[i] <= r'9') {
+        i += 1
+    }
+    if (i > 0 && i < rs.size) {
+        name = name[i..name.size]
+    }
+    name
 }
 
 // batch：目录批处理

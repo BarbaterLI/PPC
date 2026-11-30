@@ -62,6 +62,9 @@ public class ExecutorConfig {
     public var quarantineDelaySec: Float64 = 300.0
     public var outputFormat: String = "mp3"
     public var writeSrt: Bool = true
+    public var keepSegmentCache: Bool = false // 合并后保留 .segs 段缓存（对齐 --keep-segment-cache）
+    public var stripAttribution: Bool = false // 剥离「XX说道：」归属语（对齐 --strip-attribution）
+    public var unlimitedRetry: Bool = false // 单文件模式无限重试（对齐 --one）
 
     public init() {}
 }
