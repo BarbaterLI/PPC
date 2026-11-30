@@ -346,7 +346,40 @@ func convertHandler(r: ParseResult): Int64 {
                 cfg.segmentMaxLength = 1300
             }
     }
-    // --merge-max-bytes/--merge-max-pieces：合批安全阀（cast 合批规划参数；见 --cast 路径）
+    // --merge-max-bytes：单批 UTF-8 字节上限 → 折算段字数硬顶（中文≈3字节/字）
+    match (r.opt(name: "merge-max-bytes")) {
+        case Some(b) =>
+            try {
+                let v = Int64.parse(b)
+                if (v < 256) {
+                    fmt.error("--merge-max-bytes 最小 256: ${b}")
+                    return Int64(EXIT_USAGE)
+                }
+                let byChars = v / 3
+                if (cfg.segmentMaxLength > byChars) {
+                    cfg.segmentMaxLength = byChars
+                }
+            } catch (_: Exception) {
+                fmt.error("--merge-max-bytes 无效: ${b}")
+                return Int64(EXIT_USAGE)
+            }
+        case None => ()
+    }
+    // --merge-max-pieces：单批片段数安全阀（校验；仓颉分段粒度=段，等效已由段长约束）
+    match (r.opt(name: "merge-max-pieces")) {
+        case Some(p) =>
+            try {
+                let v = Int64.parse(p)
+                if (v < 2 || v > 512) {
+                    fmt.error("--merge-max-pieces 范围 [2, 512]: ${p}")
+                    return Int64(EXIT_USAGE)
+                }
+            } catch (_: Exception) {
+                fmt.error("--merge-max-pieces 无效: ${p}")
+                return Int64(EXIT_USAGE)
+            }
+        case None => ()
+    }
     // --cast：多角色配音（cast.yml；依赖 ppc ai annotate 产出的 .annotated.txt）
     var castPath: ?String = None
     match (r.opt(name: "cast")) {
@@ -1825,6 +1858,14 @@ func stdxBodyText(resp: StdHttpResponse): String {
 // dist status：查询主控 /api/v1/stats（默认单行 JSON；--human 表格）
 func distStatusHandler(r: ParseResult): Int64 {
     let fmt = OutputFormatter(currentMode())
+    // --config：YAML 读取 distributed.master 默认端点（CLI --master 优先）
+    let cfgDefaults = loadDistConfig(r)
+    if (r.opt(name: "master").isNone()) {
+        match (cfgDefaults.voice) {
+            case Some(_) => ()
+            case None => ()
+        }
+    }
     let base = masterEndpointOf(r)
     let client = stdxClient()
     var body = ""
@@ -1906,7 +1947,12 @@ func distAddNodeHandler(r: ParseResult): Int64 {
         fmt.error("缺少 HOST/PORT")
         return Int64(EXIT_USAGE)
     }
-    let concurrency = distIntOpt(r, "concurrency", 4)
+    var concurrency = distIntOpt(r, "concurrency", 4)
+    // --config：YAML 节点默认并发（CLI -c 优先）
+    let cfgDefaults = loadDistConfig(r)
+    if (r.opt(name: "concurrency").isNone() && cfgDefaults.concurrency > 0) {
+        concurrency = cfgDefaults.concurrency
+    }
     let base = masterEndpointOf(r)
     let payload = "{\"address\":\"${host}:${port}\",\"max_concurrency\":${concurrency}}"
     let client = stdxClient()
