@@ -1,4 +1,0 @@
-core:
-  log_level: info
-webui2:
-  port: 8080

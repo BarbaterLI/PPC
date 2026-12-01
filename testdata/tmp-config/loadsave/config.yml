@@ -1,9 +1,0 @@
-# 主配置
-version: 12.0.1
-core:
-  # 日志级别
-  log_level: info
-  progress_interval: 10
-tts:
-  voice: zh-CN-XiaoxiaoNeural
-  concurrency: 12
