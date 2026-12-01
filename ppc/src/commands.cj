@@ -197,7 +197,17 @@ func convertHandler(r: ParseResult): Int64 {
     }
     let one = r.flag(name: "one")
     let output = match (r.pos(name: "OUTPUT")) {
-        case Some(p) => p
+        case Some(p) =>
+            // 易用性兜底（2026-12-01 端到端实测发现）：单文件输入 + OUTPUT 为已存在
+            // 目录时，自动拼接 <basename>.mp3——否则输出路径是目录，段拼接阶段
+            // removeIfExists(非空目录) 以 FSException 崩溃（用户体验极差）。
+            // 对齐批量模式的直觉：给目录就往目录里放。
+            if (pathIsDirLocal(p) && !pathIsDirLocal(input)) {
+                let base = baseNameNoExt(fileNameOf(input))
+                "${p}/${base}.mp3"
+            } else {
+                p
+            }
         case None =>
             if (one) {
                 // --one：缺省输出与输入同目录（对齐 Python _validate_convert）
@@ -244,6 +254,19 @@ func convertHandler(r: ParseResult): Int64 {
     // --one：单文件模式（单次无超时、无限重试）
     if (one) {
         cfg.unlimitedRetry = true
+    }
+    // 服务端瞬时限流兜底（2026-12-01 实测：EdgeTTS 限流窗口内「合成无音频」为
+    // 瞬时故障，默认 3 次×0.5s 退避扛不过限流窗口，整章阵亡）。批量路径把重试
+    // 下限抬到 5 次、基础退避 ≥1s（1s→2s→4s→8s→16s 共约 31s，叠加客户端内层
+    // 重试可覆盖分钟级抖动）；--one 无限重试不受影响；显式 --timeout 预算在后文
+    // 仍可向下收紧（用户显式意图优先）。
+    if (!one) {
+        if (cfg.maxRetries < 5) {
+            cfg.maxRetries = 5
+        }
+        if (cfg.retryBaseDelayMs < 1000.0) {
+            cfg.retryBaseDelayMs = 1000.0
+        }
     }
     // -r/--resume：断点续传（checkpoint 落盘）；默认内存态
     let useResume = r.flag(name: "resume")
@@ -1558,6 +1581,19 @@ func parseVoicesJson(body: String): ?ArrayList<(String, String)> {
         sorted.add(p)
     }
     return Some(sorted)
+}
+
+// 目录探测（std.fs 无 Directory.exists 静态方法；对齐 FileCollector 的
+// try-catch 容错惯用法：readFrom 可迭代即目录，抛异常即非目录/不可达）
+func pathIsDirLocal(p: String): Bool {
+    try {
+        for (_ in Directory.readFrom(p)) {
+            ()
+        }
+        true
+    } catch (_: Exception) {
+        false
+    }
 }
 
 func jsonKindIsObjLocal(v: JsonValue): Bool {

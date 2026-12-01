@@ -1,0 +1,16 @@
+中英混排测试样本（原创）
+
+　　这个项目的 README 里写着一行醒目的标语：Build once, run anywhere。
+　　我第一次看到它时心想，这不就是当年 Java 的口号吗？Write once, run anywhere，
+　　历史总是惊人地相似，只是这一次主角换了名字。
+
+　　架构评审会上，架构师在白板上画了三层：Gateway 层负责路由与鉴权，
+　　Service 层承载业务逻辑，Storage 层做持久化。他敲了敲白板说：
+　　"Remember, stateless first. 有状态的服务是分布式系统的天敌。"
+
+　　我在笔记本上记下这条原则，旁边补了一行小字：CAP theorem,
+　　you can only pick two——一致性、可用性、分区容忍性，三者不可兼得。
+
+　　散会后我们去楼下的咖啡店，同事点了 Americano，我只要了一杯温水。
+　　他说："You are such a tea person." 我笑着回答：
+　　"CPU 可以超频，胃不能超频，保温杯才是最稳的 runtime。"
