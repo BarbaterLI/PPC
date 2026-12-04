@@ -109,11 +109,40 @@ jobs:
           mkdir -p cangjie-stdx
           cp -r /home/runner/cangjie-stdx/cangjie-stdx-linux-x64-1.0.6.1 cangjie-stdx/
 
-      - name: 构建 + 测试（发布门禁）
+      - name: 构建前诊断（写入 job summary）
         run: |
           source ${CJ_HOME}/envsetup.sh
-          cjpm build
-          cjpm test
+          {
+            echo '### 构建环境'
+            echo "- commit: ${GITHUB_SHA}"
+            echo "- cjc: $(cjc --version 2>&1 | head -1)"
+            echo "- stdx: $(ls cangjie-stdx/cangjie-stdx-linux-x64-1.0.6.1/linux_x86_64_cjnative/dynamic/stdx 2>&1 | head -3 | tr '\n' ' ')"
+            echo "- 磁盘: $(df -h / | tail -1 | awk '{print $4}') 可用"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 构建（cjpm build）
+        run: |
+          source ${CJ_HOME}/envsetup.sh
+          set -o pipefail
+          cjpm build 2>&1 | tee /tmp/build.log || {
+            echo '### cjpm build 失败日志' >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -c 60000 /tmp/build.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+
+      - name: 测试（发布门禁，264 项）
+        run: |
+          source ${CJ_HOME}/envsetup.sh
+          set -o pipefail
+          cjpm test 2>&1 | tee /tmp/test.log || {
+            echo '### cjpm test 失败日志' >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            tail -c 60000 /tmp/test.log >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
 
       - name: 打包 dist（zip + tar.gz + doctor 自验）
         run: |
