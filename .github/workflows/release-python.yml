@@ -129,7 +129,7 @@ jobs:
           done
 
       - name: 创建 Release 并上传附件
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: PPC Python ${{ steps.meta.outputs.tag }}
