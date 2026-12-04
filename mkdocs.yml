@@ -1,0 +1,48 @@
+site_name: PPC 使用与开发文档
+site_description: PPC_NEXT 文本转语音与内容处理平台 —— 仓颉版 / Python 版双产品线文档
+site_url: https://barbaterli.github.io/PPC/
+repo_url: https://github.com/BarbaterLI/PPC
+repo_name: BarbaterLI/PPC
+edit_uri: edit/main-cangjie/docs/
+
+theme:
+  name: material
+  language: zh
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - content.code.copy
+    - content.action.edit
+  palette:
+    - scheme: default
+      primary: deep purple
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: 切换深色模式
+    - scheme: slate
+      primary: deep purple
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: 切换浅色模式
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tasklist
+  - toc:
+      permalink: true
+
+nav:
+  - 首页: index.md
+  - 安装: install.md
+  - 命令速查: usage.md
+  - 手动更新机制: update.md
+  - 开发者指南: dev.md
+  - 变更日志: changelog.md

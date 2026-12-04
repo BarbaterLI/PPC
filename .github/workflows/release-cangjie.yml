@@ -1,0 +1,179 @@
+name: release-cangjie
+
+# 仓颉线发布：三种触发方式
+#   1) push tag v*-cj*            —— 正常发版（从 tag 源码构建）
+#   2) push tag release-backfill-* —— 补发历史 tag（从补丁分支构建，见 scripts/ci-toolchain.md）
+#   3) workflow_dispatch 指定 tag  —— 手动触发（网页）
+# 产物：ppc-cangjie-<tag>-linux-x64.zip + tar.gz + SHA256SUMS.txt + Sigstore 签名（cosign keyless）
+# 使用 GITHUB_TOKEN 建 Release（无需 PAT）；-pre 后缀自动标记 prerelease
+on:
+  push:
+    tags: ['v*-cj*', 'release-backfill-*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的已有 tag（如 v12.0.1-cj-pre2）'
+        required: true
+
+permissions:
+  contents: write      # 创建 Release 与上传附件
+  id-token: write      # Sigstore keyless 签名（OIDC）
+
+concurrency:
+  group: release-cangjie-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CJ_SDK_URL: https://cangjie-lang.cn/v1/files/auth/downLoad?nsId=142267&fileName=cangjie-sdk-linux-x64-1.0.5.tar.gz&objectKey=698acf46bd66ae22b62330b0
+  CJ_SDK_SHA256: bacad84df8e0281c5395bab4c40e481e3ea6cc712eed5c953903b0d561a14562
+  STDX_URL: https://gitcode.com/Cangjie/cangjie_stdx/releases/download/v1.0.6.1/cangjie-stdx-linux-x64-1.0.6.1.zip
+  STDX_SHA256: e39f618c546fbd4b268a1d2011b91a9cd71c5c4beb0c91d25dc74fb731aeb194
+  CJ_HOME: /home/runner/cangjie-toolchain/cangjie
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: 解析发布 tag
+        id: meta
+        run: |
+          BACKFILL=0
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+            CHECKOUT_REF="${TAG}"
+          elif [[ "${GITHUB_REF}" == refs/tags/release-backfill-* ]]; then
+            # 补发：目标 tag 从触发 tag 名解析；构建源用触发 commit（含 CI 适配的构建脚本）
+            TAG="${GITHUB_REF#refs/tags/release-backfill-}"
+            CHECKOUT_REF="${GITHUB_SHA}"
+            BACKFILL=1
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+            CHECKOUT_REF="${TAG}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "checkout_ref=${CHECKOUT_REF}" >> "$GITHUB_OUTPUT"
+          echo "backfill=${BACKFILL}" >> "$GITHUB_OUTPUT"
+          if [[ "$TAG" == *"-pre"* ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.checkout_ref }}
+
+      - name: backfill 兼容：确保 dist.sh 支持 PPC_DIST_TAG/PPC_STDX_DIR
+        if: steps.meta.outputs.backfill == '1'
+        run: |
+          if ! grep -q 'PPC_DIST_TAG' scripts/dist.sh; then
+            echo "[backfill] tag 内 dist.sh 为旧版，从 main-cangjie 分支取 CI 适配版覆盖"
+            git fetch --no-tags origin main-cangjie
+            git show origin/main-cangjie:scripts/dist.sh > scripts/dist.sh
+            chmod +x scripts/dist.sh
+          fi
+
+      - name: 恢复仓颉 SDK 缓存
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/cangjie-toolchain
+          key: cangjie-sdk-linux-x64-1.0.5-${{ env.CJ_SDK_SHA256 }}
+
+      - name: 恢复 stdx 缓存
+        id: stdx-cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/cangjie-stdx
+          key: cangjie-stdx-linux-x64-1.0.6.1-${{ env.STDX_SHA256 }}
+
+      - name: 下载仓颉 SDK 1.0.5
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /home/runner/cangjie-toolchain
+          curl -fSL --retry 3 -o /tmp/cj-sdk.tar.gz "${CJ_SDK_URL}"
+          echo "${CJ_SDK_SHA256}  /tmp/cj-sdk.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/cj-sdk.tar.gz -C /home/runner/cangjie-toolchain
+
+      - name: 下载 stdx 1.0.6.1
+        if: steps.stdx-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /home/runner/cangjie-stdx/cangjie-stdx-linux-x64-1.0.6.1
+          curl -fSL --retry 3 -A "Mozilla/5.0" -o /tmp/stdx.zip "${STDX_URL}"
+          echo "${STDX_SHA256}  /tmp/stdx.zip" | sha256sum -c -
+          unzip -q /tmp/stdx.zip -d /home/runner/cangjie-stdx/cangjie-stdx-linux-x64-1.0.6.1
+
+      - name: 解压 stdx 到工作区
+        run: |
+          mkdir -p cangjie-stdx
+          cp -r /home/runner/cangjie-stdx/cangjie-stdx-linux-x64-1.0.6.1 cangjie-stdx/
+
+      - name: 构建 + 测试（发布门禁）
+        run: |
+          source ${CJ_HOME}/envsetup.sh
+          cjpm build
+          cjpm test
+
+      - name: 打包 dist（zip + tar.gz + doctor 自验）
+        run: |
+          source ${CJ_HOME}/envsetup.sh
+          PPC_DIST_TAG="${{ steps.meta.outputs.tag }}" \
+          PPC_STDX_DIR="$PWD/cangjie-stdx/cangjie-stdx-linux-x64-1.0.6.1/linux_x86_64_cjnative/dynamic/stdx" \
+          PPC_CJ_RUNTIME_DIR="${CJ_HOME}/runtime/lib/linux_x86_64_cjnative" \
+          bash scripts/dist.sh
+
+      - name: 生成 SHA256SUMS.txt
+        run: |
+          cd dist
+          sha256sum *.zip *.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: 生成发布说明
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          cat > dist/RELEASE_NOTES.md << EOF
+          # PPC 仓颉版 ${TAG}
+
+          - 全量测试通过（cjpm test，含 ppc_update 手动更新检查模块）
+          - 手动更新检查：启动时提示新版本并给出手动升级指引（绝不自动下载/安装）
+          - 安装：解压后直接 \`./run.sh <命令>\`（自包含，无需仓颉 SDK）
+          - 完整性：\`sha256sum -c SHA256SUMS.txt\`
+          - 签名验证（Sigstore keyless）：
+            \`\`\`
+            cosign verify-blob --bundle ppc-cangjie-*.zip.bundle \\
+              --certificate-identity-regexp "^https://github.com/BarbaterLI/PPC/" \\
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \\
+              ppc-cangjie-*.zip
+            \`\`\`
+          EOF
+          if [[ "${{ steps.meta.outputs.backfill }}" == "1" ]]; then
+            echo "" >> dist/RELEASE_NOTES.md
+            echo "> 注：本 Release 由补发分支构建（tag 源码 + 构建脚本 CI 适配），PPC 功能代码与 tag 一致。" >> dist/RELEASE_NOTES.md
+          fi
+
+      - name: Sigstore 签名（cosign keyless，对 zip 与 SHA256SUMS）
+        uses: sigstore/cosign-installer@v3
+      - name: 签名产物
+        env:
+          COSIGN_YES: 'true'
+        run: |
+          cd dist
+          for f in *.zip SHA256SUMS.txt; do
+            cosign sign-blob --yes --bundle "${f}.bundle" "${f}"
+          done
+
+      - name: 创建 Release 并上传附件
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: PPC Cangjie ${{ steps.meta.outputs.tag }}
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          body_path: dist/RELEASE_NOTES.md
+          files: |
+            dist/*.zip
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+            dist/*.bundle
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

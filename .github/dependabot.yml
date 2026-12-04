@@ -1,0 +1,31 @@
+# Dependabot：依赖自动检查
+# 注意：配置以默认分支（main）的此文件为准；main-cangjie 分支保持同份副本
+version: 2
+
+updates:
+  # GitHub Actions（两条产品线共用 .github/workflows/）
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    labels: [ci, dependencies]
+    # 安全相关动作升级直接合并的节奏更快，其余保持每周批处理
+    groups:
+      actions-minor:
+        update-types: [minor, patch]
+
+  # Python 线（main 分支）：requirements.txt + pyproject.toml
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Shanghai
+    open-pull-requests-limit: 5
+    labels: [python, dependencies]
+    groups:
+      pip-minor:
+        update-types: [minor, patch]

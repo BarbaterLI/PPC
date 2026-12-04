@@ -1,0 +1,91 @@
+name: ci-cangjie
+
+# 仓颉线 CI：main-cangjie 分支 push / PR 全量构建 + 264 项测试
+# SDK 与 stdx 二进制缓存复用（约 1.2GB，首次约 5 分钟，命中后约 40 秒）
+on:
+  push:
+    branches: [main-cangjie]
+  pull_request:
+    branches: [main-cangjie]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-cangjie-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # 工具链固定版本（升级时同步修改哈希；来源见 scripts/ci-toolchain.md）
+  CJ_SDK_URL: https://cangjie-lang.cn/v1/files/auth/downLoad?nsId=142267&fileName=cangjie-sdk-linux-x64-1.0.5.tar.gz&objectKey=698acf46bd66ae22b62330b0
+  CJ_SDK_SHA256: bacad84df8e0281c5395bab4c40e481e3ea6cc712eed5c953903b0d561a14562
+  STDX_URL: https://gitcode.com/Cangjie/cangjie_stdx/releases/download/v1.0.6.1/cangjie-stdx-linux-x64-1.0.6.1.zip
+  STDX_SHA256: e39f618c546fbd4b268a1d2011b91a9cd71c5c4beb0c91d25dc74fb731aeb194
+  CJ_HOME: /home/runner/cangjie-toolchain/cangjie
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 恢复仓颉 SDK 缓存
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/cangjie-toolchain
+          key: cangjie-sdk-linux-x64-1.0.5-${{ env.CJ_SDK_SHA256 }}
+
+      - name: 恢复 stdx 缓存
+        id: stdx-cache
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/cangjie-stdx
+          key: cangjie-stdx-linux-x64-1.0.6.1-${{ env.STDX_SHA256 }}
+
+      - name: 下载仓颉 SDK 1.0.5（约 269MB）
+        if: steps.sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /home/runner/cangjie-toolchain
+          curl -fSL --retry 3 -o /tmp/cj-sdk.tar.gz "${CJ_SDK_URL}"
+          echo "${CJ_SDK_SHA256}  /tmp/cj-sdk.tar.gz" | sha256sum -c -
+          tar -xzf /tmp/cj-sdk.tar.gz -C /home/runner/cangjie-toolchain
+
+      - name: 下载 stdx 1.0.6.1（约 16MB）
+        if: steps.stdx-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /home/runner/cangjie-stdx/cangjie-stdx-linux-x64-1.0.6.1
+          curl -fSL --retry 3 -A "Mozilla/5.0" -o /tmp/stdx.zip "${STDX_URL}"
+          echo "${STDX_SHA256}  /tmp/stdx.zip" | sha256sum -c -
+          unzip -q /tmp/stdx.zip -d /home/runner/cangjie-stdx/cangjie-stdx-linux-x64-1.0.6.1
+
+      - name: 解压 stdx 到工作区（cjpm.toml 为仓库相对路径）
+        run: |
+          mkdir -p cangjie-stdx
+          cp -r /home/runner/cangjie-stdx/cangjie-stdx-linux-x64-1.0.6.1 cangjie-stdx/
+
+      - name: 构建（cjpm build）
+        run: |
+          source ${CJ_HOME}/envsetup.sh
+          cjpm build
+
+      - name: 测试（264 项）
+        run: |
+          source ${CJ_HOME}/envsetup.sh
+          cjpm test
+
+      - name: dist 冒烟打包 + doctor 自验
+        run: |
+          source ${CJ_HOME}/envsetup.sh
+          PPC_STDX_DIR="$PWD/cangjie-stdx/cangjie-stdx-linux-x64-1.0.6.1/linux_x86_64_cjnative/dynamic/stdx" \
+          PPC_CJ_RUNTIME_DIR="${CJ_HOME}/runtime/lib/linux_x86_64_cjnative" \
+          bash scripts/dist.sh --minimal
+
+      - name: 上传 dist 产物（供人工检查）
+        uses: actions/upload-artifact@v4
+        with:
+          name: ppc-cangjie-dev-${{ github.sha }}
+          path: dist/*.tar.gz
+          retention-days: 7
