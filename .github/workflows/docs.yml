@@ -36,7 +36,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-          cache: pip
+          # 注意：main-cangjie 分支无 requirements.txt（仓颉线），不可启用 pip 缓存
 
       - name: 安装 MkDocs Material
         run: pip install mkdocs-material mkdocs-git-revision-date-localized-plugin
