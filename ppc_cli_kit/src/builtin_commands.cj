@@ -32,7 +32,8 @@ public func defaultRootSpec(): CommandSpec {
             FlagSpec(name: "no-emoji", help: "使用 ASCII 图标替代 emoji"),
             FlagSpec(name: "timestamps", help: "为人类可读日志添加时间戳前缀"),
             FlagSpec(name: "version", shortName: Some("V"), help: "显示版本信息并退出"),
-            FlagSpec(name: "strict", help: "严格模式:将 warning 视作 error(空输入目录 退出码 2)", negativeName: Some("no-strict"))
+            FlagSpec(name: "strict", help: "严格模式:将 warning 视作 error(空输入目录 退出码 2)", negativeName: Some("no-strict")),
+            FlagSpec(name: "no-update-check", help: "跳过启动时的手动更新检查提示(PPC 绝不自动更新)")
         ]
     )
 }

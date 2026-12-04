@@ -20,3 +20,4 @@
   ppc_extensions = { path = "../ppc_extensions" }
   ppc_distributed = { path = "../ppc_distributed" }
   ppc_web = { path = "../ppc_web" }
+  ppc_update = { path = "../ppc_update" }

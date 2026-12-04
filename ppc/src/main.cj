@@ -23,6 +23,9 @@ import ppc_cli_kit.*
 import ppc_ansi.setNoColor
 import ppc_ansi.setNoEmoji
 import ppc_engines.*
+import ppc_update.maybeUpdateNotice
+import ppc_update.NO_UPDATE_CHECK_FLAG
+import std.env.getVariable
 
 main(args: Array<String>): Int64 {
     // PoC 兼容入口（M0 验证运行器）
@@ -30,9 +33,11 @@ main(args: Array<String>): Int64 {
         return runP01()
     }
     // 根级全局开关（dispatch 前生效：--json/--quiet/--no-color/--no-emoji）
+    var jsonMode = false
     for (a in args) {
         if (a == "--json") {
             setGlobalMode(json: true)
+            jsonMode = true
         }
         if (a == "--quiet" || a == "-q") {
             setGlobalMode(quiet: true)
@@ -53,7 +58,12 @@ main(args: Array<String>): Int64 {
     for (l in outcomeErrorLines(outcome)) {
         println(l)
     }
-    Int64(executeOutcome(registry, outcome))
+    let code = executeOutcome(registry, outcome)
+    // 手动更新检查：命令输出完成后提示（绝不自动下载/安装；失败静默）
+    for (l in maybeUpdateNotice(args, jsonMode)) {
+        println(l)
+    }
+    Int64(code)
 }
 
 // 从分发结果提取显式全局开关（Invoked 附带根级开关）
