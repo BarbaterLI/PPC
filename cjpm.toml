@@ -1,5 +1,5 @@
 [workspace]
-  members = ["ppc_core", "ppc_utils", "ppc_yaml", "ppc_zip", "ppc_cli_kit", "ppc_ansi", "ppc_config", "ppc_reliability", "ppc_engines", "ppc_text", "ppc_audio", "ppc_cache", "ppc_executors", "ppc_extensions", "ppc_distributed", "ppc_web", "ppc"]
+  members = ["ppc_core", "ppc_utils", "ppc_yaml", "ppc_zip", "ppc_cli_kit", "ppc_ansi", "ppc_config", "ppc_reliability", "ppc_engines", "ppc_text", "ppc_audio", "ppc_cache", "ppc_executors", "ppc_extensions", "ppc_distributed", "ppc_web", "ppc_update", "ppc"]
   compile-option = "-Woff all"
 
 [target.x86_64-unknown-linux-gnu.bin-dependencies]

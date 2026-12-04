@@ -1,5 +1,35 @@
 # CHANGELOG（仓颉重写线）
 
+## 2026-12-04 — v12.0.1-cj-pre2：手动更新检查 + 仓库优化与更新体系融合
+
+### ppc_update 包（手动更新检查，融合方案 §4）
+- 纯逻辑层 checker.cj：cj 线 tag 解析/比较（正式版 > 同号预发布；Python 线 tag 不参与）
+- 网络层 fetcher.cj：Releases API 查询（线程轮询硬超时 4s，失败静默）+ 24h 节流缓存（.cache/update-check.json）
+- 提示层 notice.cj：命令输出完成后提示新版本 + 手动升级四步指引（发布页/下载/SHA256 校验/替换目录）
+- 跳过条件：--json / --no-update-check / PPC_NO_UPDATE_CHECK=1 / 内部命令（p0-1）
+- **绝不自动下载、自动安装或自动执行任何更新**
+- 13 项新增单元测试（tag 比较序、JSON 提取、缓存往返、跳过判定、提示渲染、版本一致性）
+
+### CI / 发布体系（融合方案 P0/P1）
+- ci-cangjie.yml：push/PR 构建 + 264 测试 + dist 冒烟；SDK/stdx 官方直链 + actions/cache 缓存复用
+- release-cangjie.yml：tag v*-cj* / release-backfill-* / 手动三触发；
+  GITHUB_TOKEN 建 Release（无 PAT 方案）；SHA256SUMS + Sigstore cosign keyless 签名；
+  -pre 后缀自动 prerelease
+- docs.yml：MkDocs Material → GitHub Pages
+- sdk-check.yml：月度工具链直链健康检查（异常自动开 issue）
+- Python 线 release-python.yml（main 分支）：Nuitka --clang（LLVM 后端）standalone + Sigstore
+- scripts/ci-toolchain.md：SDK/stdx 直链来源、哈希、升级与 backfill 流程
+
+### 仓库基础设施
+- CODEOWNERS / issue 模板（bug / feature）/ config.yml / dependabot（actions+pip）
+- docs/ 文档站（安装/命令速查/更新机制/开发者指南/变更日志）
+
+### 构建适配
+- cjpm.toml：workspace 补注册 ppc_update 成员（修复 8e08ae9 漏提交）
+- dist.sh：PPC_DIST_TAG（tag 版本号）/ PPC_STDX_DIR / PPC_CJ_RUNTIME_DIR 环境变量（CI）；
+  产出 zip（Release 主形态）+ tar.gz（保留）
+- 全量验证：cjpm build 成功 + 264/264 测试全绿
+
 ## 2026-11-30 — Python↔仓颉全面对等审计（audit-1..5）
 
 以 Python 参照实现（src/ 224 py，24 命令）为基准的全命令/全选项 diff 审计与补齐。

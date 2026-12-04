@@ -12,11 +12,17 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${ROOT}/dist"
-VER="$(date +%Y%m%d)"
+# 版本优先取 git tag（release），否则回退日期（开发构建）
+if [[ -n "${PPC_DIST_TAG:-}" ]]; then
+  VER="${PPC_DIST_TAG#v}"          # v12.0.1-cj-pre2 -> 12.0.1-cj-pre2
+else
+  VER="$(date +%Y%m%d)"
+fi
 NAME="ppc-cangjie-${VER}-linux-x64"
 PKG="${OUT}/${NAME}"
-STDX="/home/z/my-project/cangjie-stdx/linux_x86_64_cjnative/dynamic/stdx"
-RT="/home/z/my-project/cangjie/runtime/lib/linux_x86_64_cjnative"
+# stdx / runtime 路径：优先环境变量（CI），回退沙箱默认
+STDX="${PPC_STDX_DIR:-/home/z/my-project/cangjie-stdx/cangjie-stdx-linux-x64-1.0.6.1/linux_x86_64_cjnative/dynamic/stdx}"
+RT="${PPC_CJ_RUNTIME_DIR:-/home/z/my-project/cangjie/runtime/lib/linux_x86_64_cjnative}"
 
 MINIMAL=0
 [[ "${1:-}" == "--minimal" ]] && MINIMAL=1
@@ -66,9 +72,10 @@ exec "${DIR}/bin/ppc" "$@"
 RUNNER
 chmod +x "${PKG}/run.sh"
 
-echo "[dist] 打包 tar.gz"
+echo "[dist] 打包 tar.gz + zip（zip 为 Release 附件主形态，tar.gz 保留习惯）"
 cd "${OUT}"
 tar -czf "${NAME}.tar.gz" "${NAME}"
+zip -q -r "${NAME}.zip" "${NAME}"
 
 echo "[dist] 自验：独立环境跑 doctor（临时 HOME 隔离）"
 rm -rf /tmp/ppc-dist-verify && mkdir -p /tmp/ppc-dist-verify
@@ -80,4 +87,4 @@ else
 fi
 
 SIZE=$(du -sh "${NAME}.tar.gz" | cut -f1)
-echo "[dist] 完成: ${OUT}/${NAME}.tar.gz (${SIZE})"
+echo "[dist] 完成: ${OUT}/${NAME}.tar.gz (${SIZE}) / ${OUT}/${NAME}.zip"
