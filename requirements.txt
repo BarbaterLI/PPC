@@ -64,4 +64,4 @@ pyloudnorm>=0.1.0
 gradio_client>=2.6.0
 
 # LLM 自动分配发声人（`ppc convert --llm-assign` / tts.llm_assign；缺失时该功能禁用）
-openai>=1.40.0
+openai>=3.61.0
