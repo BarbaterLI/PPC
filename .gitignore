@@ -3,3 +3,4 @@ dist/*.tar.gz
 *.cjo
 *.a
 .cjpm-history
+cangjie-stdx/
