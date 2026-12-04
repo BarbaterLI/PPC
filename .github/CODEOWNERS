@@ -1,0 +1,17 @@
+# CODEOWNERS：PR 审批自动指派（需仓库开启分支保护后才强制生效）
+# 注意：本文件在默认分支（main，Python 原版）生效；
+#       仓颉线规则见 main-cangjie 分支的 .github/CODEOWNERS
+
+# 默认兜底：全部变更需仓库所有者评审
+* @BarbaterLI
+
+# Python 线核心
+src/       @BarbaterLI
+ppc.py     @BarbaterLI
+webui/     @BarbaterLI
+tests/     @BarbaterLI
+pyproject.toml @BarbaterLI
+requirements.txt @BarbaterLI
+
+# 发布流水线：改错会直接影响发版
+.github/workflows/ @BarbaterLI

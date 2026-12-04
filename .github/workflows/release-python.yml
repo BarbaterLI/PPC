@@ -1,0 +1,144 @@
+name: release-python
+
+# Python 线发布：push tag v*（排除仓颉线 -cj 与补发 tag）触发，或手动
+# 构建：Nuitka --clang（LLVM 后端）standalone —— 与本地构建习惯一致
+# 产物：ppc-next-<tag>-linux-x64-nuitka.tar.gz + SHA256SUMS.txt + Sigstore 签名
+# 注意：本文件位于 main 分支（Python 原版代码所在分支）
+on:
+  push:
+    tags:
+      - 'v*'
+      - '!v*-cj*'
+      - '!release-backfill-*'
+      - '!12.0.0-rc1'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的已有 tag（如 v12.0.2）'
+        required: true
+
+permissions:
+  contents: write      # 创建 Release 与上传附件
+  id-token: write      # Sigstore keyless 签名（OIDC）
+
+concurrency:
+  group: release-python-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  nuitka-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: 解析发布 tag
+        id: meta
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          # 预发布判定：-pre / -rc / -beta / -alpha 后缀
+          if [[ "$TAG" =~ -(pre|rc|beta|alpha) ]]; then
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.meta.outputs.tag }}
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: 安装依赖与 Nuitka
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install nuitka ordered-set zstandard
+
+      - name: 安装 ccache（加速 clang 重复构建）
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ccache
+
+      - name: Nuitka 构建（LLVM/clang 后端，standalone）
+        run: |
+          # 与本地习惯一致：--clang = Nuitka 的 LLVM 后端
+          # 首次运行如遇隐式依赖缺失，按报错补充 --include-package / --include-data-files
+          python -m nuitka \
+            --clang \
+            --standalone \
+            --assume-yes-for-downloads \
+            --include-package=src \
+            --include-data-files=*.ppcext.zip=. \
+            --include-data-files=config.yml=. \
+            --include-data-files=icon.ico=. \
+            --nofollow-import-to=tests \
+            --nofollow-import-to=scripts \
+            --output-dir=build \
+            ppc.py
+
+      - name: 冒烟测试
+        run: |
+          ./build/ppc.dist/ppc --version
+          ./build/ppc.dist/ppc doctor || {
+            echo "::warning::doctor 存在需要网络/系统引擎的检查项，已在 Release notes 标注"; exit 0;
+          }
+
+      - name: 打包
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          NAME="ppc-next-${TAG}-linux-x64-nuitka"
+          mv build/ppc.dist "${NAME}"
+          # 扩展包随附（若构建目录中未包含）
+          cp balcon.ppcext.zip blb2txt.ppcext.zip fanqie.ppcext.zip "${NAME}/" 2>/dev/null || true
+          tar -czf "${NAME}.tar.gz" "${NAME}"
+          sha256sum "${NAME}.tar.gz" > SHA256SUMS.txt
+
+      - name: 生成发布说明
+        run: |
+          TAG="${{ steps.meta.outputs.tag }}"
+          cat > RELEASE_NOTES.md << EOF
+          # PPC Python 版 ${TAG}
+
+          - Nuitka --clang（LLVM 后端）standalone 构建，Ubuntu x64
+          - 运行：解压后 \`./ppc --version\`；系统需 glibc >= 2.35
+          - 音频可选组：\`pip install -e ".[audio]"\`（混格式解码合并）
+          - doctor 中 EdgeTTS / 系统语音引擎检查项依赖运行环境，离线环境属预期告警
+          - 完整性：\`sha256sum -c SHA256SUMS.txt\`
+          - 签名验证（Sigstore keyless）：
+            \`\`\`
+            cosign verify-blob --bundle ppc-next-*.tar.gz.bundle \\
+              --certificate-identity-regexp "^https://github.com/BarbaterLI/PPC/" \\
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \\
+              ppc-next-*.tar.gz
+            \`\`\`
+          EOF
+
+      - name: Sigstore 签名（cosign keyless）
+        uses: sigstore/cosign-installer@v3
+      - name: 签名产物
+        env:
+          COSIGN_YES: 'true'
+        run: |
+          for f in ppc-next-*.tar.gz SHA256SUMS.txt; do
+            cosign sign-blob --yes --bundle "${f}.bundle" "${f}"
+          done
+
+      - name: 创建 Release 并上传附件
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: PPC Python ${{ steps.meta.outputs.tag }}
+          prerelease: ${{ steps.meta.outputs.prerelease }}
+          body_path: RELEASE_NOTES.md
+          files: |
+            ppc-next-*.tar.gz
+            SHA256SUMS.txt
+            ppc-next-*.tar.gz.bundle
+            SHA256SUMS.txt.bundle
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

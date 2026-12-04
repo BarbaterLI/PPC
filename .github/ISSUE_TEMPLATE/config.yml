@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用文档
+    url: https://github.com/BarbaterLI/PPC/tree/main-cangjie#readme
+    about: 安装、24 个命令与 48 个选项的完整说明
+  - name: 更新机制说明
+    url: https://github.com/BarbaterLI/PPC/blob/main-cangjie/docs/update.md
+    about: 手动更新检查的工作方式与关闭方法
