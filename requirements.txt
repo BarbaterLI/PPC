@@ -1,6 +1,6 @@
 # 核心 Web 框架
 Flask==3.1.3
-Flask-CORS==6.0.2
+Flask-CORS==6.0.5
 # Werkzeug: Flask 依赖，但 src/web/app.py 直接使用 HTTPException，需显式声明
 werkzeug>=3.0.0
 # 生产 WSGI 服务器（跨平台，替代 Flask 开发服务器）
@@ -22,18 +22,18 @@ typing_extensions>=4.10.0
 psutil==7.2.2
 
 # HTML/XML 解析
-beautifulsoup4==4.14.3
-lxml==6.1.0
+beautifulsoup4==4.15.0
+lxml==6.2.1
 
 # CLI 命令行框架
-typer==0.25.0
+typer==0.29.3
 # Click: Typer 依赖，但 src/cli/typer_app.py 直接使用 click.Choice，需显式声明
 click>=8.1.0
 rich==15.0.0
 
 # 配置管理/数据验证
-pydantic==2.13.3
-PyYAML==6.0.3
+pydantic==2.14.4
+PyYAML==6.0.4
 # YAML 往返序列化（保留 config.yml 注释）/ Round-trip YAML (preserves config.yml comments)
 # 注意: Nuitka 打包时需加 --include-package=ruamel.yaml，否则运行时回退到 yaml.dump 丢失注释
 ruamel.yaml>=0.18.0
