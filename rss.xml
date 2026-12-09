@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel>
+<title>PPC · 把小说变成有声书</title>
+<link>https://barbaterli.github.io/PPC</link>
+<description>PPC_NEXT 是批量 TTS 有声书生产工具：内置 Edge TTS，章节分割、断点续传、多角色配音、整书 MP3 输出与 .ppcext 扩展体系。</description>
+<language>zh-CN</language>
+  <item>
+    <title>扩展开发教程上线：给你的 PPC 装上新能力</title>
+    <link>https://barbaterli.github.io/PPC/blog/ext-dev-guide</link>
+    <guid>https://barbaterli.github.io/PPC/blog/ext-dev-guide</guid>
+    <pubDate>Wed, 09 Dec 2026 00:00:00 GMT</pubDate>
+    <dc:language>zh-CN</dc:language>
+    <description>三篇走完全链路：ppc ext create 起步、写一个 ppc.tts.v1 后端、过安全扫描把扩展发出去。</description>
+  </item>
+  <item>
+    <title>一部 591 段的小说，为什么只发了 98 次请求</title>
+    <link>https://barbaterli.github.io/PPC/blog/merge-cut-bench</link>
+    <guid>https://barbaterli.github.io/PPC/blog/merge-cut-bench</guid>
+    <pubDate>Wed, 25 Nov 2026 00:00:00 GMT</pubDate>
+    <dc:language>zh-CN</dc:language>
+    <description>--merge-cut 角色池合并的实测账本：请求数 591 → 98，省 83%；批大小为什么卡在 1300 字。</description>
+  </item>
+  <item>
+    <title>v12.0.1 正式版发布：多角色配音三连升级</title>
+    <link>https://barbaterli.github.io/PPC/blog/release-12-0-1</link>
+    <guid>https://barbaterli.github.io/PPC/blog/release-12-0-1</guid>
+    <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
+    <dc:language>zh-CN</dc:language>
+    <description>按角色池合并把请求数砍掉 83%，LLM 自动分配发声人，角色级语速/音调/音量——12.0.1 把「广播剧模式」补完了。</description>
+  </item>
+  <item>
+    <title>如何给主角和配角挑音色：角色分配实践</title>
+    <link>https://barbaterli.github.io/PPC/blog/voice-casting</link>
+    <guid>https://barbaterli.github.io/PPC/blog/voice-casting</guid>
+    <pubDate>Wed, 18 Nov 2026 00:00:00 GMT</pubDate>
+    <dc:language>zh-CN</dc:language>
+    <description>从人设分层到 cast.yml 落盘，一套配好 PPC 多角色配音的可复用工作流。</description>
+  </item>
+  <item>
+    <title>v12.0.0：大版本里的五个新能力与三次提速</title>
+    <link>https://barbaterli.github.io/PPC/blog/release-12-0-0</link>
+    <guid>https://barbaterli.github.io/PPC/blog/release-12-0-0</guid>
+    <pubDate>Tue, 15 Sep 2026 00:00:00 GMT</pubDate>
+    <dc:language>zh-CN</dc:language>
+    <description>整书输出、cast.yml 多角色、ppc.tts.v1 后端协议、ppc doctor 自诊断、段级 Journal 崩溃续传——以及合并快 180 倍的秘密。</description>
+  </item>
+  <item>
+    <title>Extension Dev Tutorial Is Live</title>
+    <link>https://barbaterli.github.io/PPC/en/blog/ext-dev-guide</link>
+    <guid>https://barbaterli.github.io/PPC/en/blog/ext-dev-guide</guid>
+    <pubDate>Wed, 09 Dec 2026 00:00:00 GMT</pubDate>
+    <dc:language>en</dc:language>
+    <description>Three parts end to end: scaffold with ppc ext create, write a ppc.tts.v1 backend, pass the security scan and ship.</description>
+  </item>
+  <item>
+    <title>A Novel in 591 Segments, Only 98 Requests</title>
+    <link>https://barbaterli.github.io/PPC/en/blog/merge-cut-bench</link>
+    <guid>https://barbaterli.github.io/PPC/en/blog/merge-cut-bench</guid>
+    <pubDate>Wed, 25 Nov 2026 00:00:00 GMT</pubDate>
+    <dc:language>en</dc:language>
+    <description>The --merge-cut ledger: 591 → 98 requests, 83% saved; why the batch cap is 1300 chars.</description>
+  </item>
+  <item>
+    <title>v12.0.1: Multi-voice Casting, Level Up</title>
+    <link>https://barbaterli.github.io/PPC/en/blog/release-12-0-1</link>
+    <guid>https://barbaterli.github.io/PPC/en/blog/release-12-0-1</guid>
+    <pubDate>Fri, 20 Nov 2026 00:00:00 GMT</pubDate>
+    <dc:language>en</dc:language>
+    <description>Per-role pooling cuts requests by 83%, LLM assigns voices, and per-role rate/pitch/volume lands — 12.0.1 completes radio-drama mode.</description>
+  </item>
+  <item>
+    <title>Casting Voices for Leads and Supporting Cast</title>
+    <link>https://barbaterli.github.io/PPC/en/blog/voice-casting</link>
+    <guid>https://barbaterli.github.io/PPC/en/blog/voice-casting</guid>
+    <pubDate>Wed, 18 Nov 2026 00:00:00 GMT</pubDate>
+    <dc:language>en</dc:language>
+    <description>A reusable workflow from character tiers to a finished cast.yml, wired to PPC's multi-voice casting.</description>
+  </item>
+  <item>
+    <title>v12.0.0: Five Features, Three Speedups</title>
+    <link>https://barbaterli.github.io/PPC/en/blog/release-12-0-0</link>
+    <guid>https://barbaterli.github.io/PPC/en/blog/release-12-0-0</guid>
+    <pubDate>Tue, 15 Sep 2026 00:00:00 GMT</pubDate>
+    <dc:language>en</dc:language>
+    <description>Whole-book output, cast.yml multi-voice, the ppc.tts.v1 protocol, ppc doctor, segment journal crash recovery — and the 180x merge.</description>
+  </item>
+</channel>
+</rss>

@@ -1,0 +1,8 @@
+:HL["/PPC/_next/static/chunks/38z6t1g5x8d0r.css","style"]
+:HL["/PPC/assets/bynac_forest.png","image"]
+:HL["/PPC/assets/bynac_mascot.png","image"]
+4:[["children",{"s":"__PAGE__","h":160}]]
+3:[["children",{"s":{"n":"slug","t":"d","k":"quickstart","s":[]},"h":96,"c":"$Q4"}]]
+2:[["children",{"s":"docs","h":96,"c":"$Q3"}]]
+1:[["children",{"s":"en","h":96,"c":"$Q2"}]]
+0:{"b":"dJYY3xPkexI58n1tUAbDO","t":{"t":{"s":"","h":80,"c":"$Q1"}}}

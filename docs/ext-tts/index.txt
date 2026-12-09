@@ -1,0 +1,111 @@
+1:"$Sreact.fragment"
+2:"/PPC/_next/static/chunks/12zzghlqdi8c5.js"
+3:I[39756,["$2"],"default"]
+4:I[37457,["$2"],"default"]
+5:"/PPC/_next/static/chunks/06dcu4vk6hmp2.js"
+6:I[84834,["$2","$5"],"default"]
+7:I[22016,["$2","$5"],""]
+d:I[97367,["$2"],"OutletBoundary"]
+e:"$Sreact.suspense"
+10:"ViewportBoundary"
+11:I[97367,["$2"],"$10"]
+13:"MetadataBoundary"
+14:I[97367,["$2"],"$13"]
+16:I[68027,["$2"],"default",1]
+:HL["/PPC/_next/static/chunks/38z6t1g5x8d0r.css","style"]
+:HL["/PPC/assets/bynac_forest.png","image"]
+9:X
+b:[["children",{"s":"__PAGE__","h":512,"d":{"r":["$","$1","c",{"children":["$Lc",[["$","script","script-0",{"src":"/PPC/_next/static/chunks/06dcu4vk6hmp2.js","async":true,"nonce":"$undefined"}]],["$","$Ld",null,{"children":["$","$e",null,{"name":"Next.MetadataOutlet","children":"$@f"}]}]]}],"p":false,"v":null}}]]
+a:[["children",{"s":{"n":"slug","t":"d","k":"ext-tts","s":[]},"h":512,"d":{"r":["$","$1","c",{"children":[null,["$","$L3",null,{"parallelRouterKey":"children","error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L4",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":"$undefined","forbidden":"$undefined","unauthorized":"$undefined"}]]}],"p":false,"v":"$9"},"c":"$Qb"}]]
+8:[["children",{"s":"docs","h":512,"d":{"r":["$","$1","c",{"children":[null,["$","$L3",null,{"parallelRouterKey":"children","error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L4",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":"$undefined","forbidden":"$undefined","unauthorized":"$undefined"}]]}],"p":false,"v":"$9"},"c":"$Qa"}]]
+0:{"P":null,"c":["","docs","ext-tts",""],"q":"","i":false,"t":{"t":{"s":"","h":528,"d":{"r":["$","$1","c",{"children":[[["$","link","0",{"rel":"stylesheet","href":"/PPC/_next/static/chunks/38z6t1g5x8d0r.css","precedence":"next","crossOrigin":"$undefined","nonce":"$undefined"}],["$","script","script-0",{"src":"/PPC/_next/static/chunks/12zzghlqdi8c5.js","async":true,"nonce":"$undefined"}]],["$","html",null,{"lang":"zh-CN","children":["$","body",null,{"children":["$","$L3",null,{"parallelRouterKey":"children","error":"$undefined","errorStyles":"$undefined","errorScripts":"$undefined","template":["$","$L4",null,{}],"templateStyles":"$undefined","templateScripts":"$undefined","notFound":[["$","div",null,{"children":[["$","$L6",null,{"lang":"zh"}],["$","div",null,{"className":"nf","children":[["$","img",null,{"src":"/PPC/assets/bynac_forest.png","alt":"BynaC lost in the forest"}],["$","h1",null,{"children":"404"}],["$","div",null,{"className":"sub","children":"BynaC 在这一页迷路了"}],["$","p",null,{"children":"页面不存在或已被移动。让 BynaC 带你回到有声音的地方吧。"}],["$","div",null,{"className":"hero-cta","style":{"justifyContent":"center"},"children":[["$","$L7",null,{"className":"btn btn-primary","href":"/","children":"回到首页"}],["$","$L7",null,{"className":"btn btn-ghost","href":"/blog","children":"去逛博客"}]]}]]}]]}],[]],"forbidden":"$undefined","unauthorized":"$undefined"}]}]}]]}],"p":false,"v":null},"c":"$Q8"},"h":{"r":["$","$1","h",{"children":[null,["$","$L11",null,{"children":"$L12"}],["$","$L14",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$e",null,{"name":"Next.Metadata","children":"$L15"}]}],null]}],null]}],"p":false,"v":null}},"m":"$undefined","G":["$16",[["$","link","0",{"rel":"stylesheet","href":"/PPC/_next/static/chunks/38z6t1g5x8d0r.css","precedence":"next","crossOrigin":"$undefined","nonce":"$undefined"}]]],"S":true,"r":"$undefined","s":"$undefined","a":"$undefined","p":"$undefined","d":"$undefined","b":"dJYY3xPkexI58n1tUAbDO"}
+9:C
+c:[["$","$L6",null,{"lang":"zh","active":"docs"}],["$","div",null,{"className":"page-hero","style":{"paddingBottom":8},"children":[["$","div",null,{"className":"crumb","children":["$","$L7",null,{"href":"/docs","children":"← 返回文档中心"}]}],["$","h1",null,{"children":"扩展开发（二）：写一个 TTS 后端"}],["$","p",null,{"className":"desc","children":"ppc.tts.v1 协议六件套详解：对接任意 OpenAI 兼容或私有 TTS 服务，自动注册、doctor 探活。"}]]}],["$","div",null,{"className":"docs-layout","children":[["$","aside",null,{"className":"sticker docs-nav","children":[["$","h4",null,{"children":"文档导航"}],["$","ol",null,{"children":[["$","li","quickstart",{"children":["$","$L7",null,{"href":"/docs/quickstart","className":"","children":["01"," · ","快速开始"]}]}],["$","li","install",{"children":["$","$L7",null,{"href":"/docs/install","className":"","children":["02"," · ","安装与部署"]}]}],["$","li","config",{"children":["$","$L7",null,{"href":"/docs/config","className":"","children":["03"," · ","配置说明"]}]}],["$","li","voices",{"children":["$","$L7",null,{"href":"/docs/voices","className":"","children":["04"," · ","多角色配音"]}]}],["$","li","cli",{"children":["$","$L7",null,{"href":"/docs/cli","className":"","children":["05"," · ","CLI 命令速查"]}]}],["$","li","extensions",{"children":["$","$L7",null,{"href":"/docs/extensions","className":"","children":["06"," · ","扩展开发（一）：第一个扩展"]}]}],["$","li","ext-tts",{"children":["$","$L7",null,{"href":"/docs/ext-tts","className":"active","children":["07"," · ","扩展开发（二）：写一个 TTS 后端"]}]}],["$","li","ext-ref",{"children":["$","$L7",null,{"href":"/docs/ext-ref","className":"","children":["08"," · ","扩展开发（三）：沙箱、安全与发布"]}]}],["$","li","faq",{"children":["$","$L7",null,{"href":"/docs/faq","className":"","children":["09"," · ","常见问题"]}]}]]}]]}],["$","div",null,{"children":[["$","article",null,{"className":"article-body","children":["$","div",null,{"className":"md","children":[["$","blockquote","blockquote-0",{"children":["\n",["$","p","p-0",{"children":["协议定义在 ",["$","code","code-0",{"children":"src/engines/tts_protocol.py"}],"，内置参考实现 ",["$","code","code-1",{"children":"src/engines/backends/openai_http.py"}],"（全文可读）。"]}],"\n"]}],"\n",["$","h2","h2-0",{"id":"ppcttsv1-是什么","children":"ppc.tts.v1 是什么"}],"\n",["$","p","p-0",{"children":["PPC 把「合成一段文字为音频」抽象成一个后端协议 ",["$","code","code-0",{"children":"ppc.tts.v1"}],"：协议常量 ",["$","code","code-1",{"children":"PROTOCOL = \"ppc.tts.v1\""}],"，由惰性注册表 ",["$","code","code-2",{"children":"backend_registry"}]," 管理。内置后端 ",["$","code","code-3",{"children":"openai_http"}]," 能对接任意暴露 ",["$","code","code-4",{"children":"POST {base_url}/audio/speech"}]," 的服务（OpenAI、Kokoro-FastAPI、GPT-SoVITS-v2pro、F5-TTS-Server、docker-llama-tts…），而你要接入的私有服务，写一个类就够了。"]}],"\n",["$","p","p-1",{"children":["协议是",["$","strong","strong-0",{"children":"鸭子类型"}],"协商：不继承任何基类，实现约定方法即被视为后端（",["$","code","code-0",{"children":"negotiate()"}]," 负责版本协商）。这一设计让 engines 层不必依赖扩展框架。"]}],"\n",["$","h2","h2-1",{"id":"协议六件套","children":"协议六件套"}],"\n",["$","table","table-0",{"children":[["$","thead","thead-0",{"children":["$","tr","tr-0",{"children":[["$","th","th-0",{"children":"方法"}],["$","th","th-1",{"children":"作用"}],["$","th","th-2",{"children":"备注"}]]}]}],["$","tbody","tbody-0",{"children":[["$","tr","tr-0",{"children":[["$","td","td-0",{"children":["$","code","code-0",{"children":"get_name() -> str"}]}],["$","td","td-1",{"children":"后端名（注册键）"}],["$","td","td-2",{"children":["如 ",["$","code","code-0",{"children":"\"openai_http\""}]]}]]}],["$","tr","tr-1",{"children":[["$","td","td-0",{"children":["$","code","code-0",{"children":"protocol_version() -> str"}]}],["$","td","td-1",{"children":["返回 ",["$","code","code-0",{"children":"\"ppc.tts.v1\""}]]}],["$","td","td-2",{"children":"协商用"}]]}],["$","tr","tr-2",{"children":[["$","td","td-0",{"children":["$","code","code-0",{"children":"capabilities() -> BackendCapabilities"}]}],["$","td","td-1",{"children":"能力声明"}],["$","td","td-2",{"children":[["$","code","code-0",{"children":"voices=True"}]," 才会被 ",["$","code","code-1",{"children":"ppc voices"}]," 枚举；",["$","code","code-2",{"children":"probe=True"}]," 支持 doctor 探活"]}]]}],["$","tr","tr-3",{"children":[["$","td","td-0",{"children":["$","code","code-0",{"children":"is_available() -> bool"}]}],["$","td","td-1",{"children":"静态可用判断"}],["$","td","td-2",{"children":"不发网络请求"}]]}],["$","tr","tr-4",{"children":[["$","td","td-0",{"children":["$","code","code-0",{"children":"async probe() -> tuple[bool, str]"}]}],["$","td","td-1",{"children":"健康探测"}],["$","td","td-2",{"children":[["$","code","code-0",{"children":"ppc doctor"}]," 调用，返回 (是否健康, 描述)"]}]]}],["$","tr","tr-5",{"children":[["$","td","td-0",{"children":["$","code","code-0",{"children":"async list_voices() -> list[dict]"}]}],["$","td","td-1",{"children":"枚举语音"}],["$","td","td-2",{"children":"尽力而为，端点没有就返回空"}]]}],["$","tr","tr-6",{"children":[["$","td","td-0",{"children":["$","code","code-0",{"children":"async synthesize(...) -> Any"}]}],"$L17","$L18"]}]]}]]}],"\n","$L19","\n","$L1a","\n","$L1b","\n","$L1c","\n","$L1d","\n","$L1e","\n","$L1f","\n","$L20","\n","$L21","\n","$L22","\n","$L23","\n","$L24","\n","$L25","\n","$L26","\n","$L27","\n","$L28","\n","$L29","\n","$L2a","\n","$L2b"]}]}],"$L2c"]}]]}],"$L2d"]
+:HL["/PPC/assets/bynac_mascot.png","image"]
+17:["$","td","td-1",{"children":"合成"}]
+18:["$","td","td-2",{"children":"核心方法，签名见下"}]
+19:["$","p","p-2",{"children":[["$","code","code-0",{"children":"synthesize"}]," 的完整签名（以 ",["$","code","code-1",{"children":"openai_http"}]," 为准）："]}]
+1a:["$","pre","pre-0",{"children":["$","code","code-0",{"className":"language-python","children":"async def synthesize(\n    self,\n    text: str,\n    voice: str,\n    *,\n    rate: str = \"+0%\",        # 语速，如 \"+40%\"\n    volume: str = \"+0%\",\n    pitch: str = \"+0Hz\",\n    output_path: Path | str | None = None,   # 音频落盘路径\n    **kwargs,\n) -> Any:\n"}]}]
+1b:["$","p","p-3",{"children":[["$","code","code-0",{"children":"voice"}]," 就是 ",["$","code","code-1",{"children":"config.yml"}]," 里 ",["$","code","code-2",{"children":"tts.voice"}]," 配的值；",["$","code","code-3",{"children":"rate"}]," 需要转成你自己服务的语速语义（openai_http 里 ",["$","code","code-4",{"children":"\"+40%\""}]," → ",["$","code","code-5",{"children":"speed=1.4"}],"，夹在 0.25–4.0）。"]}]
+1c:["$","h2","h2-2",{"id":"完整最小实现","children":"完整最小实现"}]
+1d:["$","p","p-4",{"children":"一百行以内接一个 OpenAI 兼容服务（骨架，可直接改成你的）："}]
+2e:T8e1,from pathlib import Path
+from typing import Any
+
+import httpx
+
+from src.engines.tts_protocol import PROTOCOL, BackendCapabilities
+
+
+class MyBackend:
+    """我的 OpenAI 兼容后端（ppc.tts.v1 鸭子类型实现）"""
+
+    def __init__(self, options: dict[str, Any] | None = None) -> None:
+        opts = options or {}
+        self.base_url = opts.get("base_url", "http://127.0.0.1:8000/v1").rstrip("/")
+        self.api_key = opts.get("api_key", "")
+        self.model = opts.get("model", "tts-1")
+        self.timeout = float(opts.get("timeout", 120))
+
+    # ---- 协议面 ----
+    def get_name(self) -> str:
+        return "my_backend"
+
+    def protocol_version(self) -> str:
+        return PROTOCOL
+
+    def capabilities(self) -> BackendCapabilities:
+        return BackendCapabilities(voices=True, probe=True)
+
+    def is_available(self) -> bool:
+        return self.base_url.startswith(("http://", "https://"))
+
+    async def probe(self) -> tuple[bool, str]:
+        try:
+            async with httpx.AsyncClient(timeout=self.timeout) as client:
+                r = await client.get(
+                    f"{self.base_url}/models",
+                    headers={"Authorization": f"Bearer {self.api_key}"},
+                )
+                return r.status_code == 200, f"HTTP {r.status_code}"
+        except Exception as exc:
+            return False, f"{type(exc).__name__}: {exc}"
+
+    async def list_voices(self) -> list[dict[str, Any]]:
+        return []    # 端点不提供语音枚举就返回空
+
+    async def synthesize(self, text, voice, *, rate="+0%", volume="+0%",
+                         pitch="+0Hz", output_path=None, **kwargs) -> Any:
+        payload = {"model": self.model, "input": text, "voice": voice,
+                   "response_format": "mp3"}
+        async with httpx.AsyncClient(timeout=self.timeout) as client:
+            r = await client.post(
+                f"{self.base_url}/audio/speech", json=payload,
+                headers={"Authorization": f"Bearer {self.api_key}"},
+            )
+            r.raise_for_status()
+        # 写盘用原子写，宿主侧保证 .part 语义
+        from src.utils.files import atomic_write_bytes
+        path = Path(output_path)
+        atomic_write_bytes(path, r.content)
+        return path
+1e:["$","pre","pre-1",{"children":["$","code","code-0",{"className":"language-python","children":"$2e"}]}]
+1f:["$","h2","h2-3",{"id":"注册与使用","children":"注册与使用"}]
+20:["$","h3","h3-0",{"children":["方式一：打包成 ",["$","code","code-0",{"children":"tts_backend"}]," 扩展（推荐分发用）"]}]
+21:["$","p","p-5",{"children":[["$","code","code-0",{"children":"manifest.yml"}]," 里写 ",["$","code","code-1",{"children":"extension_type: tts_backend"}],"，加载器发现 ",["$","code","code-2",{"children":"TTS_BACKEND"}]," 型扩展会",["$","strong","strong-0",{"children":"自动注册"}],"进后端注册表（",["$","code","code-3",{"children":"source=\"extensions\""}],"），卸载时自动反注册（",["$","code","code-4",{"children":"unregister_source(\"extensions\")"}],"）——你不用写任何注册代码。教程见",["$","a","a-0",{"href":"/PPC/docs/extensions","children":"第一篇"}],"的 manifest 写法，把类型换掉即可。"]}]
+22:["$","h3","h3-1",{"children":"方式二：配置启用"}]
+23:["$","p","p-6",{"children":[["$","code","code-0",{"children":"config.yml"}],"："]}]
+24:["$","pre","pre-2",{"children":["$","code","code-0",{"className":"language-yaml","children":"tts:\n  backend_plugin: \"my_backend\"    # 空 = 内置 edge_tts 默认路径\n"}]}]
+25:["$","p","p-7",{"children":[["$","code","code-0",{"children":"openai_http"}]," 的配置走环境变量：",["$","code","code-1",{"children":"PPC_TTS_OPENAI_HTTP_BASE_URL"}]," / ",["$","code","code-2",{"children":"_API_KEY"}]," / ",["$","code","code-3",{"children":"_MODEL"}]," / ",["$","code","code-4",{"children":"_TIMEOUT"}],"（构造参数优先于环境变量）。"]}]
+26:["$","h3","h3-2",{"children":"验证"}]
+27:["$","pre","pre-3",{"children":["$","code","code-0",{"className":"language-bash","children":"ppc doctor        # 「ppc.tts.v1 后端」检查项会调用 probe()\nppc voices        # 按 capabilities().voices 路由枚举\n"}]}]
+28:["$","h2","h2-4",{"id":"三条协议纪律","children":"三条协议纪律"}]
+29:["$","ol","ol-0",{"children":["\n",["$","li","li-0",{"children":[["$","strong","strong-0",{"children":"错误要分类"}],"：抛 ",["$","code","code-0",{"children":"NetworkError"}],"（可重试）、",["$","code","code-1",{"children":"TransientError"}],"（退避重试）、",["$","code","code-2",{"children":"PermanentError"}],"（进隔离区不再重试），宿主的熔断 / 指数退避 / 失败隔离才正确工作。类在 ",["$","code","code-3",{"children":"src.core.exceptions"}],"。"]}],"\n",["$","li","li-1",{"children":[["$","strong","strong-0",{"children":"engines 与 extensions 单向依赖"}],"：协议归 ",["$","code","code-0",{"children":"src/engines"}]," 所有；扩展侧访问注册表用延迟导入，内置后端按鸭子类型实现、不继承扩展基类。你的后端同样不要 import ",["$","code","code-1",{"children":"src.extensions"}],"。"]}],"\n",["$","li","li-2",{"children":[["$","strong","strong-0",{"children":"MP3 直通最优"}],"：返回 MP3 字节流可直通宿主的零解码合并管线（同构 MP3 快路由，60 段 28.7s → 0.16s）；非 MP3 输出也可以工作，但合并会走解码路径。"]}],"\n"]}]
+2a:["$","h2","h2-5",{"id":"下一篇","children":"下一篇"}]
+2b:["$","p","p-8",{"children":[["$","a","a-0",{"href":"/PPC/docs/ext-ref","children":"扩展开发（三）：沙箱、安全与发布"}],"——安全扫描禁令清单、",["$","code","code-0",{"children":"SecurityLevel"}]," 三档、",["$","code","code-1",{"children":"build_ext_zip.py"}]," 单源打包。"]}]
+2c:["$","aside",null,{"className":"sticker toc-card","style":{"marginTop":24},"children":[["$","h4",null,{"children":"本页目录"}],["$","ol",null,{"children":[["$","li","ppcttsv1-是什么",{"children":["$","a",null,{"href":"#ppcttsv1-是什么","children":"ppc.tts.v1 是什么"}]}],["$","li","协议六件套",{"children":["$","a",null,{"href":"#协议六件套","children":"协议六件套"}]}],["$","li","完整最小实现",{"children":["$","a",null,{"href":"#完整最小实现","children":"完整最小实现"}]}],["$","li","注册与使用",{"children":["$","a",null,{"href":"#注册与使用","children":"注册与使用"}]}],["$","li","三条协议纪律",{"children":["$","a",null,{"href":"#三条协议纪律","children":"三条协议纪律"}]}],["$","li","下一篇",{"children":["$","a",null,{"href":"#下一篇","children":"下一篇"}]}]]}]]}]
+2d:["$","footer",null,{"children":[["$","div",null,{"className":"foot-inner","children":[["$","div",null,{"className":"foot-brand","children":[["$","$L7",null,{"className":"logo","href":"/","children":[["$","img",null,{"src":"/PPC/assets/bynac_mascot.png","alt":"BynaC"}],["$","span",null,{"children":"PPC"}]]}],["$","p",null,{"children":"批量 TTS 有声书生产工具 · 官方站点"}]]}],["$","div",null,{"children":[["$","h5",null,{"children":"资源"}],["$","ul",null,{"children":[["$","li",null,{"children":["$","a",null,{"href":"https://github.com/BarbaterLI/PPC","target":"_blank","rel":"noopener noreferrer","children":"GitHub"}]}],["$","li",null,{"children":["$","a",null,{"href":"https://github.com/BarbaterLI/PPC/issues","target":"_blank","rel":"noopener noreferrer","children":"Issues"}]}],["$","li",null,{"children":["$","a",null,{"href":"https://github.com/BarbaterLI/PPC/releases","target":"_blank","rel":"noopener noreferrer","children":"Releases"}]}]]}]]}],["$","div",null,{"children":[["$","h5",null,{"children":"站点"}],["$","ul",null,{"children":[["$","li",null,{"children":["$","$L7",null,{"href":"/docs","children":"文档中心"}]}],["$","li",null,{"children":["$","$L7",null,{"href":"/blog","children":"博客文章"}]}],["$","li",null,{"children":["$","$L7",null,{"href":"/showcase","children":"作品展示"}]}]]}]]}],["$","div",null,{"children":[["$","h5",null,{"children":"关于"}],["$","ul",null,{"children":[["$","li",null,{"children":["$","$L7",null,{"href":"/docs/extensions","children":"扩展开发教程"}]}],["$","li",null,{"children":["$","$L7",null,{"href":"/docs/cli","children":"CLI 命令速查"}]}]]}]]}]]}],["$","div",null,{"className":"foot-bottom","children":[["$","span",null,{"children":["© ",2026," PPC · ","Apache-2.0"]}],["$","span",null,{"children":"BynaC 陪你朗读 · 元气 Q 版 × 贴纸拼贴设计"}]]}]]}]
+12:[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}]]
+2f:I[27201,["$2"],"IconMark"]
+f:null
+15:[["$","title","0",{"children":"扩展开发（二）：写一个 TTS 后端 · PPC"}],["$","meta","1",{"name":"description","content":"ppc.tts.v1 协议六件套详解：对接任意 OpenAI 兼容或私有 TTS 服务，自动注册、doctor 探活。"}],["$","link","2",{"rel":"canonical","href":"https://barbaterli.github.io/PPC/docs/ext-tts/"}],["$","link","3",{"rel":"alternate","hrefLang":"zh-CN","href":"https://barbaterli.github.io/PPC/docs/ext-tts/"}],["$","link","4",{"rel":"alternate","hrefLang":"en","href":"https://barbaterli.github.io/PPC/en/docs/ext-tts/"}],["$","meta","5",{"property":"og:title","content":"PPC · 把小说变成有声书"}],["$","meta","6",{"property":"og:description","content":"PPC_NEXT 是批量 TTS 有声书生产工具：内置 Edge TTS，章节分割、断点续传、多角色配音、整书 MP3 输出与 .ppcext 扩展体系。"}],["$","meta","7",{"property":"og:image","content":"https://barbaterli.github.io/PPC/og.png"}],["$","meta","8",{"property":"og:type","content":"website"}],["$","meta","9",{"name":"twitter:card","content":"summary_large_image"}],["$","meta","10",{"name":"twitter:title","content":"PPC · 把小说变成有声书"}],["$","meta","11",{"name":"twitter:description","content":"PPC_NEXT 是批量 TTS 有声书生产工具：内置 Edge TTS，章节分割、断点续传、多角色配音、整书 MP3 输出与 .ppcext 扩展体系。"}],["$","meta","12",{"name":"twitter:image","content":"https://barbaterli.github.io/PPC/og.png"}],["$","link","13",{"rel":"icon","href":"/PPC/icon.png?icon.2tnotnefg6hal.png","sizes":"512x512","type":"image/png"}],["$","$L2f","14",{}]]

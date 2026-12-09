@@ -1,0 +1,47 @@
+1:"$Sreact.fragment"
+2:"/PPC/_next/static/chunks/12zzghlqdi8c5.js"
+3:I[39756,["$2"],"default"]
+4:I[37457,["$2"],"default"]
+5:"/PPC/_next/static/chunks/3e2_h5f11cqip.js"
+6:"/PPC/_next/static/chunks/1dfucf86409u9.js"
+7:I[84834,["$2","$5","$6"],"default"]
+8:I[22016,["$2","$5","$6"],""]
+c:"ClientSegmentRoot"
+d:I[92825,["$2"],"$c"]
+e:I[74579,["$2","$5"],"default"]
+15:I[96199,["$2","$5","$6"],"default"]
+16:I[13676,["$2","$5","$6"],"default"]
+1f:"ViewportBoundary"
+20:I[97367,["$2"],"$1f"]
+21:"MetadataBoundary"
+22:I[97367,["$2"],"$21"]
+23:"$Sreact.suspense"
+24:I[27201,["$2"],"IconMark"]
+:HL["/PPC/_next/static/chunks/38z6t1g5x8d0r.css","style"]
+:HL["/PPC/assets/bynac_forest.png","image"]
+:HL["/PPC/assets/bynac_mascot.png","image"]
+a:X
+13:X
+13:C
+14:[["children",{"s":"__PAGE__","h":160,"d":{"r":["$","$1","c",{"children":[[["$","$L7",null,{"lang":"en","active":"blog"}],["$","div",null,{"className":"page-hero","children":["$","$L15",null,{"children":[["$","div",null,{"className":"crumb","children":[["$","$L8",null,{"href":"/en","children":"Home"}],["$","span",null,{"children":"/"}],["$","span",null,{"children":"Blog"}]]}],["$","h1",null,{"children":"Blog"}],["$","p",null,{"className":"desc","children":"Release notes, tutorials and field notes — everything about PPC lands here."}]]}]}],["$","$L16",null,{"lang":"en","posts":[{"slug":"ext-dev-guide","lang":"en","title":"Extension Dev Tutorial Is Live","date":"2026-12-09","tags":["tutorial","extensions"],"excerpt":"Three parts end to end: scaffold with ppc ext create, write a ppc.tts.v1 backend, pass the security scan and ship."},{"slug":"merge-cut-bench","lang":"en","title":"A Novel in 591 Segments, Only 98 Requests","date":"2026-11-25","tags":["performance","casting"],"excerpt":"The --merge-cut ledger: 591 → 98 requests, 83% saved; why the batch cap is 1300 chars."},{"slug":"release-12-0-1","lang":"en","title":"v12.0.1: Multi-voice Casting, Level Up","date":"2026-11-20","tags":["release","casting"],"excerpt":"Per-role pooling cuts requests by 83%, LLM assigns voices, and per-role rate/pitch/volume lands — 12.0.1 completes radio-drama mode."},{"slug":"voice-casting","lang":"en","title":"Casting Voices for Leads and Supporting Cast","date":"2026-11-18","tags":["tutorial","voices"],"excerpt":"A reusable workflow from character tiers to a finished cast.yml, wired to PPC's multi-voice casting."},{"slug":"release-12-0-0","lang":"en","title":"v12.0.0: Five Features, Three Speedups","date":"2026-09-15","tags":["release","architecture"],"excerpt":"Whole-book output, cast.yml multi-voice, the ppc.tts.v1 protocol, ppc doctor, segment journal crash recovery — and the 180x merge."}]}],["$","footer",null,{"children":[["$","div",null,{"className":"foot-inner","children":[["$","div",null,{"className":"foot-brand","children":[["$","$L8",null,{"className":"logo","href":"/en","children":[["$","img",null,{"src":"/PPC/assets/bynac_mascot.png","alt":"BynaC"}],["$","span",null,{"children":"PPC"}]]}],["$","p",null,{"children":"Batch TTS audiobook production tool · Official site"}]]}],["$","div",null,{"children":[["$","h5",null,{"children":"Resources"}],["$","ul",null,{"children":[["$","li",null,{"children":["$","a",null,{"href":"https://github.com/BarbaterLI/PPC","target":"_blank","rel":"noopener noreferrer","children":"GitHub"}]}],"$L17","$L18"]}]]}],"$L19","$L1a"]}],"$L1b"]}]],["$L1c"],"$L1d"]}],"p":"$@1e","v":null,"s":"$a"}}]]
+11:[["children",{"s":"blog","h":96,"d":{"r":["$","$1","c",{"children":[null,["$","$L3",null,{"parallelRouterKey":"children","template":["$","$L4",null,{}]}]]}],"p":"$@12","v":"$13","s":"$a"},"c":"$Q14"}]]
+b:[["children",{"s":"en","h":96,"d":{"r":["$","$1","c",{"children":[[["$","script","script-0",{"src":"/PPC/_next/static/chunks/3e2_h5f11cqip.js","async":true}]],["$","$Ld",null,{"Component":"$e","slots":{"children":["$","$L3",null,{"parallelRouterKey":"children","template":["$","$L4",null,{}],"notFound":[["$","div",null,{"children":[["$","$L7",null,{"lang":"en"}],["$","div",null,{"className":"nf","children":[["$","img",null,{"src":"/PPC/assets/bynac_forest.png","alt":"BynaC lost in the forest"}],["$","h1",null,{"children":"404"}],["$","div",null,{"className":"sub","children":"BynaC got lost on this page"}],["$","p",null,{"children":"The page does not exist or has moved. Let BynaC walk you back."}],["$","div",null,{"className":"hero-cta","style":{"justifyContent":"center"},"children":[["$","$L8",null,{"className":"btn btn-primary","href":"/en","children":"Back home"}],["$","$L8",null,{"className":"btn btn-ghost","href":"/en/blog","children":"Browse the blog"}]]}]]}]]}],[]]}]},"serverProvidedParams":{"params":{},"promises":["$@f"]}}]]}],"p":"$@10","v":null,"s":"$a"},"c":"$Q11"}]]
+0:{"t":{"t":{"s":"","h":80,"d":{"r":["$","$1","c",{"children":[[["$","link","0",{"rel":"stylesheet","href":"/PPC/_next/static/chunks/38z6t1g5x8d0r.css","precedence":"next"}],["$","script","script-0",{"src":"/PPC/_next/static/chunks/12zzghlqdi8c5.js","async":true}]],["$","html",null,{"lang":"zh-CN","children":["$","body",null,{"children":["$","$L3",null,{"parallelRouterKey":"children","template":["$","$L4",null,{}],"notFound":[["$","div",null,{"children":[["$","$L7",null,{"lang":"zh"}],["$","div",null,{"className":"nf","children":[["$","img",null,{"src":"/PPC/assets/bynac_forest.png","alt":"BynaC lost in the forest"}],["$","h1",null,{"children":"404"}],["$","div",null,{"className":"sub","children":"BynaC 在这一页迷路了"}],["$","p",null,{"children":"页面不存在或已被移动。让 BynaC 带你回到有声音的地方吧。"}],["$","div",null,{"className":"hero-cta","style":{"justifyContent":"center"},"children":[["$","$L8",null,{"className":"btn btn-primary","href":"/","children":"回到首页"}],["$","$L8",null,{"className":"btn btn-ghost","href":"/blog","children":"去逛博客"}]]}]]}]]}],[]]}]}]}]]}],"p":"$@9","v":null,"s":"$a"},"c":"$Qb"},"h":{"r":["$","$1","h",{"children":[null,["$","$L20",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}]]}],["$","$L22",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$23",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Blog · PPC"}],["$","meta","1",{"name":"description","content":"Release notes, tutorials and field notes — everything about PPC lands here."}],["$","link","2",{"rel":"canonical","href":"https://barbaterli.github.io/PPC/en/blog/"}],["$","link","3",{"rel":"alternate","hrefLang":"zh-CN","href":"https://barbaterli.github.io/PPC/blog/"}],["$","link","4",{"rel":"alternate","hrefLang":"en","href":"https://barbaterli.github.io/PPC/en/blog/"}],["$","meta","5",{"property":"og:title","content":"PPC · 把小说变成有声书"}],["$","meta","6",{"property":"og:description","content":"PPC_NEXT 是批量 TTS 有声书生产工具：内置 Edge TTS，章节分割、断点续传、多角色配音、整书 MP3 输出与 .ppcext 扩展体系。"}],["$","meta","7",{"property":"og:image","content":"https://barbaterli.github.io/PPC/og.png"}],["$","meta","8",{"property":"og:type","content":"website"}],["$","meta","9",{"name":"twitter:card","content":"summary_large_image"}],["$","meta","10",{"name":"twitter:title","content":"PPC · 把小说变成有声书"}],["$","meta","11",{"name":"twitter:description","content":"PPC_NEXT 是批量 TTS 有声书生产工具：内置 Edge TTS，章节分割、断点续传、多角色配音、整书 MP3 输出与 .ppcext 扩展体系。"}],["$","meta","12",{"name":"twitter:image","content":"https://barbaterli.github.io/PPC/og.png"}],["$","link","13",{"rel":"icon","href":"/PPC/icon.png?icon.2tnotnefg6hal.png","sizes":"512x512","type":"image/png"}],["$","$L24","14",{}]]}]}],null]}],null]}],"p":"$@25","v":null,"s":"$a"}},"u":"$@26","b":"dJYY3xPkexI58n1tUAbDO"}
+27:I[97367,["$2"],"OutletBoundary"]
+f:"$b:0:1:d:r:props:children:1:props:serverProvidedParams:params"
+17:["$","li",null,{"children":["$","a",null,{"href":"https://github.com/BarbaterLI/PPC/issues","target":"_blank","rel":"noopener noreferrer","children":"Issues"}]}]
+18:["$","li",null,{"children":["$","a",null,{"href":"https://github.com/BarbaterLI/PPC/releases","target":"_blank","rel":"noopener noreferrer","children":"Releases"}]}]
+19:["$","div",null,{"children":[["$","h5",null,{"children":"Site"}],["$","ul",null,{"children":[["$","li",null,{"children":["$","$L8",null,{"href":"/en/docs","children":"Documentation"}]}],["$","li",null,{"children":["$","$L8",null,{"href":"/en/blog","children":"Blog"}]}],["$","li",null,{"children":["$","$L8",null,{"href":"/en/showcase","children":"Showcase"}]}]]}]]}]
+1a:["$","div",null,{"children":[["$","h5",null,{"children":"About"}],["$","ul",null,{"children":[["$","li",null,{"children":["$","$L8",null,{"href":"/en/docs/extensions","children":"Extension tutorial"}]}],["$","li",null,{"children":["$","$L8",null,{"href":"/en/docs/cli","children":"CLI reference"}]}]]}]]}]
+1b:["$","div",null,{"className":"foot-bottom","children":[["$","span",null,{"children":["© ",2026," PPC · ","Apache-2.0"]}],["$","span",null,{"children":"BynaC reads along · Kawaii sticker-collage design"}]]}]
+1c:["$","script","script-0",{"src":"/PPC/_next/static/chunks/1dfucf86409u9.js","async":true}]
+1d:["$","$L27",null,{"children":["$","$23",null,{"name":"Next.MetadataOutlet","children":"$@28"}]}]
+a:300
+28:null
+26:true
+a:C
+12:"$undefined"
+9:"$undefined"
+25:"$undefined"
+1e:"$undefined"
+10:"$undefined"
