@@ -1,0 +1,7 @@
+node_modules/
+.next/
+out/
+cache/
+dev.log
+*.log
+.DS_Store
