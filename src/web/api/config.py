@@ -415,9 +415,8 @@ def _validate_config_value(key: str, value: Any, schema_map: dict | None = None)
             except ValueError:
                 return f"Config key '{key}' expects a number"
         return f"Config key '{key}' expects a number"
-    elif expected_type == "string":
-        if not isinstance(value, str):
-            return f"Config key '{key}' expects a string"
+    elif expected_type == "string" and not isinstance(value, str):
+        return f"Config key '{key}' expects a string"
     return None
 
 

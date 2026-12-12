@@ -82,10 +82,33 @@ class SplitterExecutor(BaseExecutor):
                 self.config.split.encoding_detect_buffer,
             )
 
-            chapters = self._splitter.split_content(content)
+            # ---- 扩展接线（无扩展时全部为空操作，行为与接线前逐字节一致）----
+            # 依赖方向：executors 位于 extensions 之上，这里在函数体内延迟导入，
+            # 不引入模块级依赖，也不触碰 engines ↛ extensions 的单向约束。
+            from .splitter_extensions import (
+                apply_split_strategy,
+                apply_text_postprocessors,
+                apply_text_preprocessors,
+                collect_metadata,
+            )
+
+            ext_context = {"input_path": str(input_path), "output_dir": str(output_dir)}
+            content = apply_text_preprocessors(content, ext_context)
+
+            chapters = apply_split_strategy(content, ext_context)
+            if chapters is None:
+                chapters = self._splitter.split_content(content)
+            else:
+                logger.info("使用 SPLIT_STRATEGY 扩展切分，得到 %d 章", len(chapters))
 
             if not chapters:
                 return ExecutionResult.fail(error="未检测到章节", error_code=ErrorCodes.NO_CHAPTERS.value)
+
+            chapters = apply_text_postprocessors(chapters, content, ext_context)
+
+            metadata = collect_metadata(content)
+            if metadata:
+                logger.info("扩展提供的元数据: %s", sorted(metadata))
 
             output_dir.mkdir(parents=True, exist_ok=True)
 

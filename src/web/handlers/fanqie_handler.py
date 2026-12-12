@@ -50,7 +50,7 @@ class FanqieInstallTaskHandler(TaskHandler):
 
 
 class FanqieUpdateTaskHandler(TaskHandler):
-    """番茄小说下载器更新任务处理器（对应 CLI ``ppc ext call fanqie update``）。"""
+    """番茄小说下载器更新任务处理器（对应 CLI ``ppc ext fanqie update``）。"""
 
     task_type = "fanqie_update"
 

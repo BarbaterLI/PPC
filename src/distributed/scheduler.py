@@ -193,6 +193,14 @@ class DistributedScheduler:
                 logger.debug("local worker start: %s", e)
 
         self._started = True
+        # 分布式类扩展接线（无扩展时零改动）。放在 _started 之后：即使接线
+        # 抛异常也不影响调度器已完成的启动。
+        try:
+            from .extension_wiring import apply_distributed_extensions
+
+            await apply_distributed_extensions(self)
+        except Exception as e:  # noqa: BLE001 - 扩展问题不阻断调度
+            logger.warning("分布式扩展接线失败，沿用内置实现: %s", e)
         logger.info("DistributedScheduler started with %d workers", self._num_workers)
 
     async def stop(self):
@@ -249,7 +257,7 @@ class DistributedScheduler:
     def get_stats(self) -> dict[str, Any]:
         """Get scheduler statistics"""
         stats = self._task_queue.stats()
-        return {
+        result = {
             "total_tasks": stats["total_tasks"],
             "completed_tasks": stats["completed_tasks"],
             "failed_tasks": stats["failed_tasks"],
@@ -257,6 +265,25 @@ class DistributedScheduler:
             "active_workers": self._worker_pool.active_count(),
             "node_pool": self._node_pool.get_stats(),
         }
+        # METRICS_EXPORTER 扩展：get_stats() 是同步接口，这里只做「尽力而为」
+        # 的异步派发——用 fire-and-forget 任务交给导出器，不阻塞调用方，
+        # 也不让同步方法变成 async（那会破坏既有调用方签名）。
+        if getattr(self, "_metrics_exporters", None):
+            self._dispatch_metrics_export(result)
+        return result
+
+    def _dispatch_metrics_export(self, stats: dict[str, Any]) -> None:
+        """把统计交给 METRICS_EXPORTER 扩展（异步派发，不阻塞）。"""
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return
+        try:
+            from .extension_wiring import export_metrics
+
+            loop.create_task(export_metrics(self, stats))
+        except Exception as e:  # noqa: BLE001 - 导出失败不影响统计返回
+            logger.warning("派发指标导出失败: %s", e)
 
     def on_task_complete(self, callback: Callable):
         """Register task complete callback"""
@@ -546,6 +573,23 @@ class DistributedScheduler:
         if self._local_worker_unit is None:
             raise RuntimeError("Local worker not initialised; local_fallback disabled?")
 
+        # EXECUTOR 扩展：若已接线，优先委托给它执行（扩展可完全自定义任务执行）。
+        # 扩展抛异常或返回 None 时回退内置 WorkerUnit，不让扩展拖垮任务。
+        executor_ext = getattr(self, "_executor_extension", None)
+        if executor_ext is not None:
+            task.assigned_node = "local"
+            try:
+                result = await executor_ext.execute(task)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("执行器扩展执行失败，回退内置本地执行: %s", e)
+            else:
+                if result is not None:
+                    task.status = TaskStatus.COMPLETED
+                    task.result = result
+                    await self._notify_task_complete(task)
+                    return result
+                logger.warning("执行器扩展返回 None，回退内置本地执行")
+
         task.assigned_node = "local"
         start_time = time.time()
 
@@ -602,6 +646,20 @@ class DistributedScheduler:
         task_context = {
             "strategy": self.load_balance_strategy_name,
         }
+
+        # TASK_SCHEDULING_STRATEGY 扩展优先：它拿到的是任务对象本身（可按任务
+        # 内容调度），比只拿到节点列表的负载均衡策略更贴近「调度」语义。
+        scheduler_ext = getattr(self, "_task_scheduling_strategy", None)
+        if scheduler_ext is not None:
+            task = task_context.get("task")
+            try:
+                node = await scheduler_ext.schedule_task(task, available)
+            except Exception as e:  # noqa: BLE001 - 扩展异常回退内置选节点
+                logger.warning("任务调度策略扩展失败，回退负载均衡: %s", e)
+            else:
+                if node is not None:
+                    return node
+
         return await self._load_balancer.select_node(available, task_context=task_context)
 
     def _should_use_remote_node(self) -> bool:

@@ -123,6 +123,8 @@ class TTSExecutor(BaseExecutor[Path, Any]):
 
         # 配置了 tts.backend_plugin 时是否已完成「按需加载扩展以注册后端」的尝试
         self._backend_ensured: bool = False
+        # AUDIO_CONVERTER 扩展是否已完成注册尝试（幂等标记，见 _ensure_audio_converters）
+        self._converters_ensured: bool = False
         # 为注册后端而创建的扩展加载器（持有引用以便 cleanup() 时释放扩展）
         self._backend_loader: Any = None
 
@@ -229,6 +231,44 @@ class TTSExecutor(BaseExecutor[Path, Any]):
             )
         self._backend_ensured = True
 
+    async def _ensure_audio_converters(self) -> None:
+        """把 AUDIO_CONVERTER 类型的扩展注册进本执行器（幂等）。
+
+        背景：``register_audio_converter()`` 与 ``_apply_audio_converters()``
+        早已实现，但生产路径从未调用注册，导致声明为 ``audio_converter`` 的
+        扩展加载成功后永远不生效。本方法补齐这条接线。
+
+        依赖方向：与 ``_ensure_configured_backend`` 同理——函数体内延迟导入，
+        不引入模块级依赖，不触碰 engines ↛ extensions 的单向约束。
+
+        无此类扩展时零开销：``aget_active_extensions`` 返回空列表即直接返回，
+        不触发扩展加载以外的动作。
+        """
+        if self._converters_ensured:
+            return
+        self._converters_ensured = True
+        try:
+            from ..extensions.active import aget_active_extensions, get_extension_type
+
+            ext_type = get_extension_type("audio_converter")
+            if ext_type is None:
+                return
+            converters = await aget_active_extensions(ext_type)
+        except Exception as exc:  # noqa: BLE001 - 扩展问题不阻断转换
+            logger.warning("加载 AUDIO_CONVERTER 扩展失败: %s", exc)
+            return
+
+        for converter in converters:
+            try:
+                if not converter.is_available():
+                    logger.info("音频转换器 %s 不可用，已跳过", converter.get_name())
+                    continue
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("音频转换器可用性检查失败，已跳过: %s", exc)
+                continue
+            self.register_audio_converter(converter)
+            logger.info("已注册音频转换器扩展: %s", converter.get_name())
+
     async def initialize(self):
         self._cancel_requested = False
         self._initialized = True
@@ -242,6 +282,10 @@ class TTSExecutor(BaseExecutor[Path, Any]):
         # 后端插件可能在扩展中，需在构造 TTSEngine（其构造期即解析后端名）
         # 之前补齐注册，否则配置的后端永远不会被命中。
         await self._ensure_configured_backend()
+
+        # AUDIO_CONVERTER 扩展接线：此前 register_audio_converter() 只有测试在调，
+        # 生产路径从不注册，导致该类型扩展加载成功却永不生效（静默失败）。
+        await self._ensure_audio_converters()
 
         concurrency = self.config.tts.concurrency
         if self.config.tts.ramp_up_enabled:

@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
     """注册 CLI 子命令到给定的 Typer app。
 
-    通过 `ppc ext call <ext-name> <subcommand>` 调用。
+    通过 `ppc ext <ext-name> <subcommand>` 调用。
 
     参数:
         app: Typer 应用实例
@@ -41,9 +41,9 @@ def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
         从GitHub Releases 下载适合当前系统的番茄小说下载器。
         默认使用镜像源加速，安装到项目fanqie/ 目录下。
         示例:
-            ppc ext call fanqie install
-            ppc ext call fanqie install --no-mirror
-            ppc ext call fanqie install --musl
+            ppc ext fanqie install
+            ppc ext fanqie install --no-mirror
+            ppc ext fanqie install --musl
         """
         ext = extension
 
@@ -51,7 +51,7 @@ def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
             current = ext.get_installed_version() or "未知"
             console.print(
                 f"[{ColorTokens.warning}]番茄小说下载器已安装 (v{current})。"
-                f"如需更新请使用 ppc ext call fanqie update[/{ColorTokens.warning}]"
+                f"如需更新请使用 ppc ext fanqie update[/{ColorTokens.warning}]"
             )
             raise typer.Exit()
 
@@ -83,8 +83,8 @@ def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
                 console.print(f"  路径: {result['exe_path']}")
                 console.print(f"  来源: {result['download_source']}")
                 console.print(f"\n[{ColorTokens.info}]启动方式:[/{ColorTokens.info}]")
-                console.print("  TUI 模式:   ppc ext call fanqie tui")
-                console.print("  Server 模式: ppc ext call fanqie server")
+                console.print("  TUI 模式:   ppc ext fanqie tui")
+                console.print("  Server 模式: ppc ext fanqie server")
             else:
                 console.print(
                     f"\n[{ColorTokens.error}]{get_icon("error")} 安装失败: {result['error']}[/{ColorTokens.error}]"
@@ -106,14 +106,14 @@ def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
         检从GitHub 最新版本并更新本地安装。如果已是最新版本则跳过。
         除非使用 --force 强制更新。
         示例:
-            ppc ext call fanqie update
-            ppc ext call fanqie update --force
+            ppc ext fanqie update
+            ppc ext fanqie update --force
         """
         ext = extension
 
         if not ext.is_installed():
             console.print(
-                f"[{ColorTokens.warning}]番茄小说下载器未安装，请先运行 ppc ext call fanqie install[/{ColorTokens.warning}]"
+                f"[{ColorTokens.warning}]番茄小说下载器未安装，请先运行 ppc ext fanqie install[/{ColorTokens.warning}]"
             )
             raise typer.Exit(1)
 
@@ -179,14 +179,14 @@ def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
 
         启动交互式终端界面（默认模式），支持搜索、下载、更新小说。
         示例:
-            ppc ext call fanqie tui
-            ppc ext call fanqie tui --data-dir /path/to/data
+            ppc ext fanqie tui
+            ppc ext fanqie tui --data-dir /path/to/data
         """
         ext = extension
 
         if not ext.is_installed():
             console.print(
-                f"[{ColorTokens.warning}]番茄小说下载器未安装，请先运行 ppc ext call fanqie install[/{ColorTokens.warning}]"
+                f"[{ColorTokens.warning}]番茄小说下载器未安装，请先运行 ppc ext fanqie install[/{ColorTokens.warning}]"
             )
             raise typer.Exit(1)
 
@@ -214,8 +214,8 @@ def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
         启动 Web UI 服务器，通过浏览器访问进行小说搜索、下载和管理。
         默认监听 127.0.0.1:18423，可通过 --host 和 --port 修改。
         示例:
-            ppc ext call fanqie server
-            ppc ext call fanqie server --host 0.0.0.0 --port 8080
+            ppc ext fanqie server
+            ppc ext fanqie server --host 0.0.0.0 --port 8080
         """
         import webbrowser
 
@@ -223,7 +223,7 @@ def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
 
         if not ext.is_installed():
             console.print(
-                f"[{ColorTokens.warning}]番茄小说下载器未安装，请先运行 ppc ext call fanqie install[/{ColorTokens.warning}]"
+                f"[{ColorTokens.warning}]番茄小说下载器未安装，请先运行 ppc ext fanqie install[/{ColorTokens.warning}]"
             )
             raise typer.Exit(1)
 
@@ -272,7 +272,7 @@ def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
         """查看番茄小说下载器状态
         显示安装状态、当前版本、最新版本等信息。
         示例:
-            ppc ext call fanqie status
+            ppc ext fanqie status
         """
         ext = extension
         status = ext.get_status()
@@ -291,14 +291,14 @@ def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
             update_available = status.get("update_available")
             if update_available is True:
                 console.print(f"  最新版本: [{ColorTokens.warning}]{latest} (有更新)[/{ColorTokens.warning}]")
-                console.print("  更新命令: ppc ext call fanqie update")
+                console.print("  更新命令: ppc ext fanqie update")
             elif update_available is False:
                 console.print(f"  最新版本: {latest} (已是最新)")
             else:
                 console.print(f"  最新版本: {latest} (检查失败)")
         else:
             console.print(f"  安装状态: [{ColorTokens.warning}]未安装[/{ColorTokens.warning}]")
-            console.print("  安装命令: ppc ext call fanqie install")
+            console.print("  安装命令: ppc ext fanqie install")
 
     @app.command("config")
     def fanqie_config(
@@ -315,7 +315,7 @@ def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
           edit  - 用系统编辑器打开配置文件
 
         示例:
-            ppc ext call fanqie config show
+            ppc ext fanqie config show
         """
         from .downloader_core import (
             _get_config_path,
@@ -343,7 +343,7 @@ def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
                 console.print(f"[{ColorTokens.warning}]配置文件不存在 {config_path}[/{ColorTokens.warning}]")
                 console.print("[dim]提示: 首次启动下载器后会自动生成配置文件[/dim]")
                 console.print(
-                    "[dim]      也可通过 ppc ext call fanqie config set -k <key> -v <value> 创建[/dim]"
+                    "[dim]      也可通过 ppc ext fanqie config set -k <key> -v <value> 创建[/dim]"
                 )
             else:
                 console.print("[bold]番茄小说下载器配置[/bold]")
@@ -412,8 +412,8 @@ def register_cli(app: typer.Typer, extension: FanqieExtension) -> None:
         """卸载番茄小说下载器
         删除本地安装的番茄小说下载器及相关文件。
         示例:
-            ppc ext call fanqie uninstall
-            ppc ext call fanqie uninstall --yes
+            ppc ext fanqie uninstall
+            ppc ext fanqie uninstall --yes
         """
         ext = extension
 

@@ -9,6 +9,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
+from typing import Any
 
 from aiohttp import ClientSession
 
@@ -22,9 +23,24 @@ class HealthChecker:
 
     def __init__(self, unhealthy_threshold: int = 3) -> None:
         self._unhealthy_threshold = unhealthy_threshold
+        # HEALTH_CHECK_STRATEGY 扩展注入点；为 None 时走内置 HTTP 探测。
+        self._custom_strategy: Any | None = None
+
+    def set_custom_strategy(self, strategy: Any | None) -> None:
+        """注入自定义健康检查策略（``HealthCheckStrategy`` 扩展接口）。
+
+        传入 None 恢复内置探测。扩展抛异常时回退内置探测，不让扩展把节点
+        误判成全挂。
+        """
+        self._custom_strategy = strategy
 
     async def check_node(self, node: NodeInfo, session: ClientSession | None) -> bool:
         """检查单个节点的健康状态"""
+        if self._custom_strategy is not None:
+            try:
+                return bool(await self._custom_strategy.check_node_health(node))
+            except Exception as e:  # noqa: BLE001 - 扩展异常时回退内置探测
+                logger.warning("健康检查策略扩展失败，回退内置探测 %s: %s", node.node_id, e)
         if session is None:
             return False
         try:

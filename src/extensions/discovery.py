@@ -25,6 +25,10 @@ FRAMEWORK_MODULES = frozenset({
     "discovery", "security_scan", "ipc_bridge", "resource_monitor",
     "process_manager", "sandbox_proxies", "package_ops", "package_validation",
     "lifecycle", "loader_support",
+    # active.py 是消费侧访问桥（src/extensions/active.py），不是用户扩展。
+    # 漏登记会让 loader 扫到 src/extensions 时把它当成单文件扩展去加载，
+    # 产生 "has no entry_point in manifest" 警告与一条 EXTENSION_LOAD 审计错误。
+    "active",
 })
 
 

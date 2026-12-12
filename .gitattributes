@@ -1,0 +1,20 @@
+# 换行符规范化 / Line ending normalization
+#
+# 背景：`fanqie.ppcext.zip` 是由 scripts/build_ext_zip.py 从 extensions/fanqie/
+# 打包的，zip 内保留 LF 换行。tests/unit/extensions/test_fanqie_single_source.py
+# 会逐字节比对 zip 与目录源码是否一致。
+#
+# Windows 检出时若 core.autocrlf=true，git 会把 LF 转成 CRLF，导致该守护测试
+# 必然失败（实测：zip 1181B vs 源码 1239B）。故此处强制 extensions/fanqie/
+# 始终以 LF 检出，保证跨平台字节一致。
+extensions/fanqie/** text eol=lf
+
+# .ppcext 是 zip 安装包，必须按二进制处理，禁止任何换行转换
+*.ppcext binary
+*.ppcext.zip binary
+
+# 测试 fixture 若依赖字节一致，同样固定 LF
+tests/**/fixtures/** text eol=lf
+
+# 仓库内其余文本文件：仓库内统一存 LF，检出时按平台自动转换（默认行为）
+* text=auto

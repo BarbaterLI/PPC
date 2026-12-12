@@ -101,23 +101,44 @@ def ext_list():
         ppc --json ext list
         ppc --json ext list | jq '.[].name'
     """
+    output = get_output()
+    records = collect_extension_records()
+    headers = ["Name", "Version", "Type", "Description"]
+    rows = [[r["name"], r["version"], r["type"], r["description"]] for r in records]
+    output.print_table(headers, rows, title=f"已安装扩展 ({len(records)})", json_data=records)
+
+
+def collect_extension_records() -> list[dict]:
+    """收集扩展列表记录（按 name 去重）。
+
+    内置扩展同时存在于 ``extensions/`` 目录（被当作"扩展包"扫描到）与 loader
+    的已加载集合中。旧实现两处都无条件 append，导致 ``ppc ext list`` 把每个
+    内置扩展列两遍（实测 3 个扩展显示成 6 行，且前半数行 Description 为空——
+    目录扫描读不到 manifest 的 description）。此处按 name 去重，重复项只补齐
+    字段，不新增行。
+
+    抽成独立函数是为了让去重逻辑可被单元测试直接断言（旧实现只能在
+    ``ext_list`` 内打印，无法测）。
+    """
     from src.extensions.package import ExtensionPackageManager
 
-    output = get_output()
-
-    records = []
+    records: list[dict] = []
+    by_name: dict[str, dict] = {}
 
     # 已安装的扩展包
     manager = ExtensionPackageManager()
     for pkg in manager.list_packages():
-        records.append({
-            "name": pkg.get("name", ""),
+        name = pkg.get("name", "")
+        record = {
+            "name": name,
             "version": pkg.get("version", ""),
             "type": pkg.get("type", "unknown"),
-            "description": pkg.get("description", ""),
+            "description": pkg.get("description") or "",
             "enabled": bool(pkg.get("enabled", True)),
             "source": "package",
-        })
+        }
+        by_name[name] = record
+        records.append(record)
 
     # 已加载的内置扩展
     try:
@@ -125,20 +146,30 @@ def ext_list():
 
         loader = get_extension_loader()
         for ext in loader.get_loaded_extensions().values():
-            records.append({
-                "name": ext.metadata.name,
+            name = ext.metadata.name
+            description = ext.metadata.description or ""
+            existing = by_name.get(name)
+            if existing is not None:
+                # 已由目录扫描列出：只补齐它拿不到的字段，不新增重复行。
+                if not existing["description"]:
+                    existing["description"] = description
+                if not existing["version"]:
+                    existing["version"] = ext.metadata.version
+                continue
+            record = {
+                "name": name,
                 "version": ext.metadata.version,
                 "type": ext.metadata.extension_type.value if ext.metadata.extension_type else "unknown",
-                "description": ext.metadata.description or "",
+                "description": description,
                 "enabled": True,
                 "source": "builtin",
-            })
+            }
+            by_name[name] = record
+            records.append(record)
     except Exception:
         pass
 
-    headers = ["Name", "Version", "Type", "Description"]
-    rows = [[r["name"], r["version"], r["type"], r["description"]] for r in records]
-    output.print_table(headers, rows, title=f"已安装扩展 ({len(records)})", json_data=records)
+    return records
 
 
 @ext_app.command("info")

@@ -192,7 +192,7 @@ class FanqieExtension(Extension, ToolIntegration):
     def register_cli(self, app: typer.Typer) -> None:
         """注册 CLI 子命令到给定的 Typer app。
 
-        通过 `ppc ext call <ext-name> <subcommand>` 调用。
+        通过 `ppc ext <ext-name> <subcommand>` 调用。
         """
         from .cli import register_cli as _register_cli
 

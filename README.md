@@ -6,7 +6,7 @@ PPC_NEXT 将大批量 `.txt` 章节文件转换为高音质 MP3 有声书：内�
 （含 UA/MUID 轮换、熔断、限流、静默重试等风控自适应机制）、章节分割、断点续传、
 失败隔离、多节点分布式执行、插件扩展体系与 Vue WebUI。
 
-> **当前为 `12.0.0-rc1` 预发布版本**（版本号唯一来源 [`src/version.py`](src/version.py)，
+> **当前为 `12.0.1` 正式版**（版本号唯一来源 [`src/version.py`](src/version.py)，
 > 变更历史见 [CHANGELOG.md](CHANGELOG.md)）。
 
 ---
@@ -142,6 +142,36 @@ TTS 后端（`ppc.tts.v1` 入口点协议）与 WebUI 页面。`ppc ext create` 
 插件可依赖的宿主接口经公共接缝 [`src/cli/extension_api.py`](src/cli/extension_api.py)
 暴露（`console` / `ColorTokens` / `get_icon`）；插件**不得**反向导入宿主内部实现
 （如 `src.cli.design.tokens`、`src.cli.output.console`），以保证宿主重构不破坏插件兼容性。
+
+### 扩展类型与生效位置
+
+12 种 `extension_type` 全部已有生产消费者（历史上曾有 10 种是「接口已定义、
+却无人调用」的静默失效状态）。消费侧统一经
+[`src/extensions/active.py`](src/extensions/active.py) 按类型取已启用扩展实例，
+宿主各层在**函数体内**延迟导入，不引入模块级依赖。
+
+| 类型 | 生效位置 | 降级行为 |
+|---|---|---|
+| `tool_integration` | `ppc ext <name> <sub>` 子命令 | — |
+| `tts_backend` | `ppc.tts.v1` 后端注册表 | 不可用时回退内置 edge_tts |
+| `split_strategy` | `ppc split` 切分（完全接管） | 抛异常/返回空 → 回退内置切分 |
+| `text_preprocessor` | 切分前处理全文 | 单个失败跳过，保留上一步结果 |
+| `text_postprocessor` | 切分后处理片段列表 | 失败或返回空列表 → 保留原切分 |
+| `metadata_provider` | 切分时收集元数据 | 单个失败跳过 |
+| `audio_converter` | 每个 TTS 小任务合成成功后 | 不可用/失败 → 跳过该转换器 |
+| `load_balance_strategy` | `LoadBalancer.custom_strategy` | 构造参数显式传入时优先于扩展 |
+| `health_check_strategy` | `HealthChecker` 节点探测 | 抛异常 → 回退内置 HTTP 探测 |
+| `task_scheduling_strategy` | 调度器选节点（优先于负载均衡） | 返回 None/抛异常 → 回退负载均衡 |
+| `metrics_exporter` | `DistributedScheduler.get_stats()` | 单个失败不影响其余导出器 |
+| `executor` | 调度器本地执行（完全接管） | 返回 None/抛异常 → 回退内置 WorkerUnit |
+
+**无任何扩展时上述接线点全部为空操作，宿主行为与接线前逐字节一致。**
+
+### 生命周期钩子
+
+`before_execute` / `after_execute` / `on_error` 在宿主调用扩展能力时触发
+（`src/extensions/active.py` 的 `invoke_with_hooks` / `ainvoke_with_hooks`）。
+钩子抛异常只记 warning，不影响能力本身的返回值与异常语义。
 
 ## 架构与依赖方向
 
