@@ -114,7 +114,23 @@ def test_title_plausible_rejects_overlong_title():
 
 def test_title_plausible_rejects_sentence_ender():
     assert title_plausible("第一章 开端。") is False
-    assert title_plausible("第二章 试炼！") is False
+
+
+def test_title_plausible_keeps_exclamation_and_question_titles():
+    """真实网文标题常以 ！/？/…… 结尾、含逗号或代词开头，不得误杀。"""
+    for title in (
+        "第0022章 老师也是魂师？",
+        "第0068章 你们的对手，是我！",
+        "第0070章 为我锻造吧！",
+        "第1971章 你们都是我的假伙伴吧……",
+        "第0085章 白衣蓝剑，天冰雪寒（上）",
+        "第0762章 所有的相遇，都是久别重逢",
+    ):
+        assert title_plausible(title) is True, title
+
+
+def test_title_plausible_rejects_sentence_without_period():
+    assert title_plausible("第10章的内容他记不太清了，只记得当时雨很大") is False
 
 
 # ---------------------------------------------------------------------------

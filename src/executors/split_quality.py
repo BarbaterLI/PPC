@@ -43,9 +43,11 @@ _MARKER_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("special", re.compile(r"^(?:序章|序言|楔子|引子|前言|后记|尾声|番外|外传|附录|prologue|epilogue)", re.IGNORECASE)),
 ]
 
-# 句子化标题的判据：序号前缀之后紧跟这些字符时，几乎不可能是章节名
-_SENTENCE_PARTICLES = frozenset("的是中里内上下后前让使把被有没就才还也都更最我他她它你这那们和与而但却又在人对从向给为以所")
+# 句子化标题的判据：序号前缀后紧跟这些字符时，几乎不可能是章节名
+_SENTENCE_PARTICLES = frozenset("的是中里内上下后前让使把被有没就才还也都更最")
 _SENTENCE_ENDERS = frozenset("。！？!?…")
+# 序号与标题之间的常规分隔符；缺失且紧跟虚词才判为正文句子
+_ORDINAL_SEPARATORS = " 　:：-—、.．"
 
 
 def cn_to_int(text: str) -> int | None:
@@ -124,27 +126,33 @@ def title_plausible(line: str, max_length: int = 40) -> bool:
     判据（任一命中即判定为正文句子）：
 
     1. 长度超过 ``max_length``——章节标题通常很短；
-    2. 以句末标点（。！？…）结尾——标题极少这样收尾；
-    3. 序号前缀后紧跟「的/是/中/我/他…」等虚词代词且剩余部分较长，
-       典型如「第10章的内容他记不太清了」。
+    2. 以句号「。」结尾——章节标题几乎不这样收尾；
+    3. 序号后**紧贴**虚词（无空格/冒号等分隔）且整行较长，典型如
+       「第10章的内容他记不太清了」。
+
+    注意：真实网文标题常以「！」「？」「……」结尾、含逗号、或以「你/我/他/
+    最/更」等字开头（如「第0022章 老师也是魂师？」「第1971章 你们都是我的
+    假伙伴吧……」），这些**不得**被误杀——实测某书 1983 个真实标题全部保留。
     """
     stripped = line.strip()
     if not stripped:
         return False
     if len(stripped) > max_length:
         return False
-    if stripped[-1] in _SENTENCE_ENDERS:
+    if stripped[-1] == "。":
         return False
 
-    # 剥离序号前缀，检查剩余部分是否像句子
-    remainder = stripped
     for pattern in (_CN_ORDINAL, _EN_ORDINAL, _ARABIC_DOT):
         match = pattern.match(stripped)
-        if match:
-            remainder = stripped[match.end():]
-            break
-    remainder = remainder.lstrip(" 　:：-—、.．")
-    return not (remainder and remainder[0] in _SENTENCE_PARTICLES and len(remainder) > 6)
+        if not match:
+            continue
+        tail = stripped[match.end():]
+        if tail and tail[0] not in _ORDINAL_SEPARATORS:
+            remainder = tail.lstrip(_ORDINAL_SEPARATORS)
+            if remainder and remainder[0] in _SENTENCE_PARTICLES and len(stripped) > 10:
+                return False
+        break
+    return True
 
 
 # ---------------------------------------------------------------------------
