@@ -256,6 +256,10 @@
       {
         "name": "--hierarchical, -H",
         "desc": "启用卷章体层级分割"
+      },
+      {
+        "name": "--preview",
+        "desc": "只预览章节边界与诊断，不写入任何文件"
       }
     ],
     "see_also": [

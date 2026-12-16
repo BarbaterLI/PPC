@@ -53,6 +53,8 @@ class SplitterExecutor(BaseExecutor):
             self.config, registry=registry, custom_rules=custom_rules or []
         )
         self._writer = ChapterWriter(self.config)
+        # 最近一次切分的诊断报告（供 CLI 打印 / 预览返回）
+        self.last_report: dict | None = None
 
     async def initialize(self):
         """初始化分割执行器"""
@@ -75,40 +77,10 @@ class SplitterExecutor(BaseExecutor):
                     error=f"输入文件不存在 {input_path}", error_code=ErrorCodes.FILE_NOT_FOUND.value
                 )
 
-            content, _enc = await asyncio.to_thread(
-                read_text_auto,
-                input_path,
-                self.config.split.encoding_fallback,
-                self.config.split.encoding_detect_buffer,
-            )
-
-            # ---- 扩展接线（无扩展时全部为空操作，行为与接线前逐字节一致）----
-            # 依赖方向：executors 位于 extensions 之上，这里在函数体内延迟导入，
-            # 不引入模块级依赖，也不触碰 engines ↛ extensions 的单向约束。
-            from .splitter_extensions import (
-                apply_split_strategy,
-                apply_text_postprocessors,
-                apply_text_preprocessors,
-                collect_metadata,
-            )
-
-            ext_context = {"input_path": str(input_path), "output_dir": str(output_dir)}
-            content = apply_text_preprocessors(content, ext_context)
-
-            chapters = apply_split_strategy(content, ext_context)
-            if chapters is None:
-                chapters = self._splitter.split_content(content)
-            else:
-                logger.info("使用 SPLIT_STRATEGY 扩展切分，得到 %d 章", len(chapters))
+            content, chapters = await self._split_file(input_path, output_dir)
 
             if not chapters:
                 return ExecutionResult.fail(error="未检测到章节", error_code=ErrorCodes.NO_CHAPTERS.value)
-
-            chapters = apply_text_postprocessors(chapters, content, ext_context)
-
-            metadata = collect_metadata(content)
-            if metadata:
-                logger.info("扩展提供的元数据: %s", sorted(metadata))
 
             output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -129,6 +101,81 @@ class SplitterExecutor(BaseExecutor):
         except Exception as e:
             logger.error("分割执行失败: %s", e)
             return ExecutionResult.fail(error=str(e), error_code=ErrorCodes.CHAPTER_SPLIT_FAILED.value)
+
+    async def _split_file(self, input_path: Path, output_dir: Path) -> tuple[str, list]:
+        """读文件并完成切分（含扩展接线），返回 ``(清洗后内容, 章节列表)``。
+
+        ``execute`` 与 ``preview`` 共用本方法：预览必须走完全相同的切分路径，
+        否则「预览看到的」与「实际写出的」会不一致。
+        """
+        content, _enc = await asyncio.to_thread(
+            read_text_auto,
+            input_path,
+            self.config.split.encoding_fallback,
+            self.config.split.encoding_detect_buffer,
+        )
+
+        # ---- 扩展接线（无扩展时全部为空操作，行为与接线前逐字节一致）----
+        # 依赖方向：executors 位于 extensions 之上，这里在函数体内延迟导入，
+        # 不引入模块级依赖，也不触碰 engines ↛ extensions 的单向约束。
+        from .splitter_extensions import (
+            apply_split_strategy,
+            apply_text_postprocessors,
+            apply_text_preprocessors,
+            collect_metadata,
+        )
+
+        ext_context = {"input_path": str(input_path), "output_dir": str(output_dir)}
+        content = apply_text_preprocessors(content, ext_context)
+
+        chapters = apply_split_strategy(content, ext_context)
+        if chapters is None:
+            chapters = self._splitter.split_content(content)
+            self.last_report = self._splitter.last_report
+        else:
+            logger.info("使用 SPLIT_STRATEGY 扩展切分，得到 %d 章", len(chapters))
+            self.last_report = None
+
+        if chapters:
+            chapters = apply_text_postprocessors(chapters, content, ext_context)
+
+        metadata = collect_metadata(content)
+        if metadata:
+            logger.info("扩展提供的元数据: %s", sorted(metadata))
+
+        return content, chapters
+
+    async def preview(self, input_path: Path) -> ExecutionResult[dict]:
+        """只切分不落盘：返回章节清单与诊断报告（``ppc split --preview``）。
+
+        ExecutionResult.data 形如::
+
+            {"chapters": [{"index", "title", "length"}...], "report": {...}}
+        """
+        self._check_initialized()
+        start_time = time.time()
+        try:
+            if not input_path.exists():
+                return ExecutionResult.fail(
+                    error=f"输入文件不存在 {input_path}", error_code=ErrorCodes.FILE_NOT_FOUND.value
+                )
+            _content, chapters = await self._split_file(input_path, input_path.parent)
+            payload = {
+                "chapters": [
+                    {"index": i, "title": c.title, "length": len(c.content)}
+                    for i, c in enumerate(chapters, 1)
+                ],
+                "report": self.last_report or {},
+            }
+            metrics = ExecutionMetrics(
+                duration=time.time() - start_time,
+                bytes_processed=0,
+                request_count=len(chapters),
+            )
+            return ExecutionResult.ok(payload, metrics)
+        except Exception as exc:  # noqa: BLE001
+            logger.error("预览失败: %s", exc)
+            return ExecutionResult.fail(error=str(exc), error_code=ErrorCodes.CHAPTER_SPLIT_FAILED.value)
 
     async def split_directory(
         self, input_dir: Path, output_dir: Path, pattern: str = "*.txt"

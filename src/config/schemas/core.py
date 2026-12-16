@@ -29,8 +29,20 @@ class CoreConfig(BaseModel):
 class SplitConfig(BaseModel):
     """分割配置"""
 
-    preset: str = Field(default="chinese_novel", description="章节预设: chinese_novel | english_novel | default")
+    preset: str = Field(
+        default="chinese_novel",
+        description="章节预设: auto | chinese_novel | english_novel | default（auto=多预设竞争，五维结构评分选最优）",
+    )
     min_chapter_length: int = Field(default=100, ge=10, description="最小章节长度")
+    keep_short_numbered_chapters: bool = Field(
+        default=True,
+        description="带明确序号的短章是否保留（避免对话密集章/番外被按长度静默丢弃）",
+    )
+    heading_max_length: int = Field(
+        default=40, ge=10, le=200, description="章节标题行的最大长度（超过即判为正文句子，压制误触发）"
+    )
+    strip_ads: bool = Field(default=True, description="剔除整行广告/站点水印")
+    drop_toc_block: bool = Field(default=True, description="剔除开头的目录页块")
     encoding_fallback: list[str] = Field(
         default_factory=lambda: ["utf-8", "gb18030", "gbk", "gb2312", "utf-16", "utf-16-le", "utf-16-be"],
         description="编码回退列表（含整数宽编码；gb18030 覆盖 gbk/gb2312）",

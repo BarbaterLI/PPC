@@ -46,6 +46,53 @@ def parse_custom_rules(rules_input: str) -> list[CustomRule]:
     return rules
 
 
+def _print_report(output, report: dict) -> None:
+    """打印切分诊断报告（置信度 / 问题分类 / 序号缺口 / 被丢弃章节 / 清洗统计）。
+
+    设计原则参照 zh-chapter-splitter 的「nothing is silently deleted」：
+    被丢弃的章节、被剔除的目录与广告行都必须让用户看见，而不是只写日志。
+    """
+    if not report:
+        return
+
+    dims = report.get("dimensions") or {}
+    rows = [
+        ["置信度", f"{report.get('confidence', 0):.3f}"],
+        ["问题分类", str(report.get("problem_label", "ok"))],
+        ["选用预设", str(report.get("preset", ""))],
+    ]
+    if dims:
+        rows.append(
+            [
+                "五维评分",
+                " ".join(f"{k}={v:.2f}" for k, v in dims.items()),
+            ]
+        )
+    cleaning = report.get("cleaning") or {}
+    if cleaning:
+        rows.append(
+            [
+                "清洗统计",
+                f"目录 {cleaning.get('toc_removed', 0)} 行 / "
+                f"广告 {cleaning.get('ad_removed', 0)} 行 / "
+                f"乱码 {cleaning.get('mojibake_removed', 0)} 行",
+            ]
+        )
+
+    output.print_table(["指标", "值"], rows, title="切分诊断")
+
+    dropped = report.get("dropped_chapters") or []
+    if dropped:
+        drop_rows = [[d.get("title", ""), str(d.get("length", 0)), str(d.get("reason", ""))] for d in dropped]
+        output.print_table(["被丢弃章节", "正文字数", "原因"], drop_rows, title="注意：以下章节未写入")
+        output.info("如需保留短章，可设 split.keep_short_numbered_chapters=true 或调低 split.min_chapter_length")
+
+    gaps = report.get("ordinal_gaps") or []
+    if gaps:
+        gap_rows = [[str(g.get("index", "")), str(g.get("from", "")), str(g.get("to", ""))] for g in gaps[:10]]
+        output.print_table(["章节序号", "上一序号", "本序号"], gap_rows, title="序号断档（可能是真实跳号，请复核）")
+
+
 def handle_split(
     input_file: Path,
     output_dir: Path | None,
@@ -54,6 +101,7 @@ def handle_split(
     add_title_separator: bool | None = None,
     hierarchical: bool = False,
     strict: bool = False,
+    preview: bool = False,
 ):
     """处理分割命令"""
     output = get_output()
@@ -127,6 +175,31 @@ def handle_split(
         # input_file 已被 existence check 覆盖,stat 失败意味着别的问题
         pass
 
+    # 预览模式：只切分不落盘，便于先确认边界再决定是否写文件
+    if preview:
+        async def run_preview():
+            async with SplitterExecutor(
+                config, custom_rules=custom_rules_list if "custom_rules_list" in locals() else []
+            ) as executor:
+                result = await executor.preview(input_file)
+                if not result.success:
+                    raise CLIError(
+                        E.E_BUSINESS,
+                        f"预览失败: {result.error}",
+                        hint="使用 --verbose 查看详细错误信息",
+                    )
+                payload = result.data or {}
+                rows = [
+                    [str(c["index"]), c["title"], str(c["length"])]
+                    for c in payload.get("chapters", [])
+                ]
+                output.print_table(["序号", "章节标题", "正文字数"], rows, title="章节预览（未写入文件）")
+                _print_report(output, payload.get("report") or {})
+                return True
+
+        run_cli_async(run_preview(), failure_message="预览未成功,请查看上文错误")
+        return
+
     output_dir.mkdir(parents=True, exist_ok=True)
 
     for key, value in config_details.items():
@@ -171,6 +244,8 @@ def handle_split(
                     headers = ["序号", "卷名", "章节数"]
                     rows = [[str(vol["index"]), vol["title"], str(vol["chapter_count"])] for vol in volume_stats]
                     output.print_table(headers, rows, title="卷信息")
+
+                _print_report(output, getattr(executor, "last_report", None))
 
             else:
                 raise CLIError(

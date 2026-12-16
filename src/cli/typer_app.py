@@ -392,12 +392,15 @@ def split(
     ctx: typer.Context,
     input_file: Path = typer.Argument(..., help="输入文件"),
     output_dir: Path | None = typer.Option(None, "--output", "-o", help="输出目录（默认：<文件名>_chapters）"),
-    preset: str = typer.Option("chinese_novel", "--preset", "-p", help="章节预设"),
+    preset: str = typer.Option(
+        "chinese_novel", "--preset", "-p", help="章节预设（auto=多预设竞争，按结构评分选最优）"
+    ),
     custom_rules: str | None = typer.Option(None, "--custom-rules", "-r", help="自定义规则JSON字符串或文件路径"),
     add_title_separator: bool | None = typer.Option(
         None, "--add-title-separator/--no-add-title-separator", help="是否在章节名后添加等于号分隔符"
     ),
     hierarchical: bool = typer.Option(False, "--hierarchical", "-H", help="启用卷章体层级分割"),
+    preview: bool = typer.Option(False, "--preview", help="只预览章节边界与诊断，不写入任何文件"),
 ):
     """章节分割
 
@@ -406,13 +409,16 @@ def split(
     Examples:
         ppc split novel.txt
         ppc split novel.txt -o ./chapters -p chinese_novel
+        ppc split novel.txt -p auto --preview
         ppc split novel.txt -H --add-title-separator
         ppc split novel.txt -r rules.json
     """
     strict = bool((ctx.obj or {}).get("strict", False))
     from .commands.split import handle_split
 
-    handle_split(input_file, output_dir, preset, custom_rules, add_title_separator, hierarchical, strict)
+    handle_split(
+        input_file, output_dir, preset, custom_rules, add_title_separator, hierarchical, strict, preview
+    )
 
 
 @app.command("batch")

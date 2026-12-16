@@ -106,7 +106,13 @@ class ChapterEngine(BaseEngine[str, list[Path]]):
         self.split_config = config.split
         self._registry = PatternRegistry(ENGINE_PROFILE)
         self._splitter = ChapterSplitter(
-            config, registry=self._registry, title_normalizer=normalize_chapter_title
+            config,
+            registry=self._registry,
+            title_normalizer=normalize_chapter_title,
+            # EPUB 的文本已由解析器结构化，目录另有来源；关闭清洗与标题合理性
+            # 校验以保持 ChapterEngine 的既有切分结果逐字节不变。
+            enable_cleaning=False,
+            enable_plausibility=False,
         )
         self._writer = ChapterWriter(config)
         self._extra_rule_sets: dict[str, ChapterRuleSet] = {}

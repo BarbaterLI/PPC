@@ -15,6 +15,7 @@ from ..config.schema import RuleType
 from ..utils.core import sanitize_filename
 from ..utils.files import strip_bom
 from .chapter_types import ChapterInfo, VolumeInfo
+from .split_quality import clean_text, diagnose, extract_ordinal, structural_score, title_plausible
 from .splitter_strategies import PatternRegistry, RuleMatcher
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,8 @@ class ChapterSplitter:
         registry: PatternRegistry,
         custom_rules: list | None = None,
         title_normalizer: Callable[[str], str] | None = None,
+        enable_cleaning: bool = True,
+        enable_plausibility: bool = True,
     ):
         self.config = config
         self.registry = registry
@@ -37,6 +40,13 @@ class ChapterSplitter:
         self.title_normalizer = title_normalizer
         self.matcher = RuleMatcher(config, registry, self.custom_rules, title_normalizer)
         self._current_volumes: list[VolumeInfo] | None = None
+        # 文本清洗（目录块 / 广告行 / 乱码行）与标题合理性校验：
+        # ChapterEngine（EPUB 分章）显式关闭清洗，保持其既有行为逐字节不变。
+        self.enable_cleaning = enable_cleaning
+        self.enable_plausibility = enable_plausibility
+        # 最近一次切分的诊断报告（参照 zh-chapter-splitter 的「不静默」理念）
+        self.last_report: dict[str, Any] | None = None
+        self._dropped: list[dict[str, Any]] = []
 
     def split_content(self, content: str, hierarchical: bool | None = None) -> list[ChapterInfo]:
         """分割内容
@@ -60,10 +70,100 @@ class ChapterSplitter:
         if hierarchical is None:
             hierarchical = self.config.split.hierarchical_split
 
-        if hierarchical:
-            return self._split_hierarchical(content)
+        # 清洗（目录块 / 广告行 / 乱码行）。清洗统计进诊断报告，
+        # 保证「删了什么」可审查，而不是悄悄丢掉。
+        clean_stats: dict[str, int] = {}
+        if self.enable_cleaning:
+            content, clean_stats = self._clean(content)
 
-        return self._split_flat(content, hierarchical=False)
+        self._dropped = []
+        preset = str(getattr(self.config.split, "preset", "") or "")
+        if preset == "auto":
+            chapters, used_preset = self._split_auto(content, hierarchical)
+        else:
+            used_preset = preset
+            chapters = (
+                self._split_hierarchical(content) if hierarchical else self._split_flat(content, hierarchical=False)
+            )
+
+        self.last_report = diagnose(
+            chapters,
+            content,
+            dropped=self._dropped,
+            clean_stats=clean_stats,
+            preset=used_preset,
+        )
+        return chapters
+
+    def _clean(self, content: str) -> tuple[str, dict[str, int]]:
+        """按配置清洗文本行，返回 ``(清洗后内容, 统计)``。"""
+        split_config = self.config.split
+        lines = content.splitlines(keepends=True)
+        kept, stats = clean_text(
+            lines,
+            strip_ads=bool(getattr(split_config, "strip_ads", True)),
+            drop_toc=bool(getattr(split_config, "drop_toc_block", True)),
+        )
+        if not any(stats.values()):
+            return content, stats
+        logger.info(
+            "切分前清洗: 目录 %d 行 / 广告 %d 行 / 乱码 %d 行",
+            stats["toc_removed"],
+            stats["ad_removed"],
+            stats["mojibake_removed"],
+        )
+        return "".join(kept), stats
+
+    def _candidate_presets(self, content: str) -> list[str]:
+        """``preset=auto`` 时的候选预设：内置预设 + 按文本字符集补充。"""
+        available = set(self.registry.list_names())
+        candidates = [p for p in ("chinese_novel", "english_novel", "default") if p in available]
+        if "japanese_novel" in available and re.search(r"[\u3040-\u30ff]", content):
+            candidates.append("japanese_novel")
+        if "korean_novel" in available and re.search(r"[\uac00-\ud7af]", content):
+            candidates.append("korean_novel")
+        return candidates or ["default"]
+
+    def _split_auto(self, content: str, hierarchical: bool) -> tuple[list[ChapterInfo], str]:
+        """多预设竞争：每套预设各切一遍，用五维结构评分选最优。
+
+        借鉴 ``zh-chapter-splitter`` 的「规则融合」：单套规则命中率低时不再
+        直接回退「全文」，而是让多套规则竞争，用结构指标仲裁。
+
+        评分相同时优先靠前的预设（chinese_novel → english_novel → default），
+        保证结果确定、可复现。
+        """
+        best: list[ChapterInfo] | None = None
+        best_preset = ""
+        best_score = -1.0
+        best_detail: dict[str, float] = {}
+        effective_hierarchical = hierarchical
+        for preset in self._candidate_presets(content):
+            try:
+                chapters = (
+                    self._split_hierarchical(content, preset=preset)
+                    if effective_hierarchical
+                    else self._split_flat(content, hierarchical=False, preset=preset)
+                )
+            except Exception as exc:  # noqa: BLE001 - 单套预设失败不影响其余
+                logger.debug("预设 %s 切分失败: %s", preset, exc)
+                continue
+            score, detail = structural_score(chapters, content)
+            if score > best_score:
+                best, best_preset, best_score, best_detail = chapters, preset, score, detail
+        if best is None:
+            logger.warning("所有预设均失败，回退 default 预设")
+            fallback = "default" if "default" in self.registry.list_names() else ""
+            best = self._split_flat(content, hierarchical=False, preset=fallback)
+            best_preset = "default"
+        else:
+            logger.info(
+                "预设竞争选中 %s（评分 %.3f：%s）",
+                best_preset,
+                best_score,
+                ", ".join(f"{k}={v:.2f}" for k, v in best_detail.items()),
+            )
+        return best, best_preset
 
     # ------------------------------------------------------------------
     # 行内标题（排版错误修复）
@@ -139,14 +239,14 @@ class ChapterSplitter:
                 best = cut
         return best
 
-    def _split_hierarchical(self, content: str) -> list[ChapterInfo]:
+    def _split_hierarchical(self, content: str, preset: str | None = None) -> list[ChapterInfo]:
         """卷章两级分割"""
         lines = content.splitlines(keepends=True)
 
         volumes = self._detect_volumes(content)
 
         if not volumes:
-            return self._split_flat(content)
+            return self._split_flat(content, preset=preset)
 
         for volume in volumes:
             self._split_volume(volume, lines)
@@ -165,20 +265,25 @@ class ChapterSplitter:
 
         return all_chapters
 
-    def _split_flat(self, content: str, hierarchical: bool | None = None) -> list[ChapterInfo]:
+    def _split_flat(self, content: str, hierarchical: bool | None = None, preset: str | None = None) -> list[ChapterInfo]:
         """扁平分割
 
         ``hierarchical`` 为 ``None`` 时从 ``config.split.hierarchical_split`` 读取，
         保持向后兼容；显式传入时直接使用该值，避免调用方临时修改共享配置。
+
+        ``preset`` 显式传入时覆盖 ``config.split.preset``（用于 ``auto`` 模式下
+        多预设竞争）；未传入时沿用配置。
         """
         lines = content.splitlines(keepends=True)
         split_config = self.config.split
         if hierarchical is None:
             hierarchical = split_config.hierarchical_split
 
+        effective_preset = preset if preset is not None else split_config.preset
+
         # 预先计算排序后的规则与合并后的模式，避免在每行匹配时重复排序/合并
         sorted_rules = self.matcher.rules_by_priority()
-        merged_patterns = self.matcher.merged_patterns(split_config.preset)
+        merged_patterns = self.matcher.merged_patterns(effective_preset)
 
         chapters = []
         current_chapter: ChapterInfo | None = None
@@ -201,6 +306,17 @@ class ChapterSplitter:
             match_found, matched_rule = self.matcher.match_line(
                 line, i, lines, sorted_rules=sorted_rules, merged_patterns=merged_patterns
             )
+
+            # 内置模式命中后追加「标题合理性」校验：内置正则用 ``(.*)$`` 贪婪
+            # 匹配到行尾，所以正文里「第10章的内容他记不太清了……」这种句子
+            # 也会命中。自定义规则有自己的 validate_title，不受此约束。
+            if (
+                match_found
+                and matched_rule is None
+                and self.enable_plausibility
+                and not title_plausible(line, int(getattr(split_config, "heading_max_length", 40) or 40))
+            ):
+                match_found = False
 
             if match_found:
                 if matched_rule and matched_rule.merge_to_previous:
@@ -322,17 +438,38 @@ class ChapterSplitter:
         return fmt.format(title=title, index=index)
 
     def _finalize_chapter(self, chapter: ChapterInfo, lines: list[str], min_length: int) -> ChapterInfo | None:
-        """完成当前章节，检查长度后返回"""
+        """完成当前章节，检查长度后返回。
+
+        **短章豁免**：带明确序号的章节（``第N章`` / ``Chapter N`` / ``N.``）即使
+        正文短于 ``min_length`` 也保留。原实现一律按长度丢弃，实测会把真实存在
+        的短章（对话密集章、番外、后记常见几十字）静默删掉——例如 15 章样本里
+        丢了第 5/10/15 章。序号本身就证明它是真章节，长度不该作为否决依据。
+
+        空正文的章节仍丢弃（目录页条目正是这种形态），并记入 ``_dropped``
+        供诊断报告审查——**不静默删除**。
+
+        可用 ``split.keep_short_numbered_chapters=false`` 关闭该豁免。
+        """
         chapter.content = "".join(lines[chapter.start_line : chapter.end_line]).strip()
 
         if len(chapter.content) >= min_length:
+            return chapter
+
+        keep_short = bool(getattr(self.config.split, "keep_short_numbered_chapters", True))
+        has_ordinal = extract_ordinal(chapter.title) is not None
+        if keep_short and has_ordinal and chapter.content:
+            logger.info(
+                "章节 '%s' 正文仅 %d 字（< %d），因带序号而保留", chapter.title, len(chapter.content), min_length
+            )
             return chapter
 
         if chapter.content:
             logger.warning(
                 "章节 '%s' 内容长度 %d 小于最小长度 %d，将被丢弃", chapter.title, len(chapter.content), min_length
             )
-
+            self._dropped.append(
+                {"title": chapter.title, "length": len(chapter.content), "reason": "too_short"}
+            )
         return None
 
     def _extract_chapter_title(self, stripped: str, matched_rule: Any | None) -> str:

@@ -273,10 +273,19 @@ tts:
 # 文本分割配置 / Text Split Configuration
 # ============================================
 split:
-  # 章节检测预设: chinese_novel | english_novel | default / Chapter detection preset: chinese_novel | english_novel | default
+  # 章节检测预设: auto | chinese_novel | english_novel | default / Chapter detection preset
+  # auto = 多预设竞争：每套规则各切一遍，按五维结构评分（序号连续性/长度均匀性/数量合理性/标记一致性/覆盖率）选最优
   preset: chinese_novel
   # 最小章节长度（字符数）/ Minimum chapter length (chars)
   min_chapter_length: 100
+  # 带明确序号的短章是否保留（避免对话密集章/番外被按长度静默丢弃）/ Keep short numbered chapters
+  keep_short_numbered_chapters: true
+  # 章节标题行最大长度（超过即判为正文句子，压制误触发）/ Max heading length
+  heading_max_length: 40
+  # 剔除整行广告/站点水印 / Strip whole-line ads and site watermarks
+  strip_ads: true
+  # 剔除开头的目录页块 / Drop leading table-of-contents block
+  drop_toc_block: true
   # 编码回退列表（按优先级排序）/ Encoding fallback list (by priority)
   encoding_fallback:
   - utf-8

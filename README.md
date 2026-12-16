@@ -69,6 +69,28 @@ ppc doctor
 `webui` / `help` /
 `bench` / `doctor`。完整参数用 `ppc <command> --help` 查看。
 
+### 章节分割优化（split）
+
+`ppc split` 采用**规则驱动 + 多预设竞争**（零新依赖、确定性、可复现）：
+
+```bash
+ppc split novel.txt -p auto --preview   # 先预览章节边界与诊断，不写任何文件
+ppc split novel.txt -p auto -o ./chapters
+```
+
+| 能力 | 说明 |
+|---|---|
+| `preset: auto` | 多套内置规则各切一遍，按五维结构评分仲裁：序号连续性(0.30)、长度均匀性(0.20)、数量合理性(0.15)、标记一致性(0.15)、覆盖率(0.20) |
+| 标题合理性 | 标题行 ≤ `split.heading_max_length`（默认 40）、不以句末标点结尾、序号后非句子虚词——拦截「第10章的内容他记不太清了」类正文误触发 |
+| 短章豁免 | 带明确序号（`第N章` / `Chapter N` / `N.`）的章节即使短于 `min_chapter_length` 也保留；空正文的目录条目仍丢弃并计入诊断 |
+| 目录块剔除 | 开头「目录/目次/Contents」标记后紧跟的连续标题行块；序号回绕即判目录结束，不吞正文第一章 |
+| 广告/乱码清洗 | 整行站点水印（最新章节/请勿转载/加群…）、几乎纯网址行、乱码行；**含网址的正文叙述不误删** |
+| 诊断报告 | 每次切分输出：置信度、问题分类（`ok`/`no_heading_match`/`too_few_chapters`/`low_coverage`/`ordinal_gaps`）、五维评分、被丢弃章节清单、清洗统计——不静默删除 |
+
+配置项新增：`split.preset` 支持 `auto`，以及 `keep_short_numbered_chapters`、
+`heading_max_length`、`strip_ads`、`drop_toc_block`（见 `config.yml`）。
+`ChapterEngine`（EPUB 分章）显式关闭清洗与合理性校验，既有切分结果不变。
+
 ## 配置
 
 - 单一配置文件 `config.yml`，注释随写回保留（ruamel 往返序列化）。
