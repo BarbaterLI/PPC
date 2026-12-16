@@ -18,6 +18,24 @@ logger = logging.getLogger(__name__)
 # 音频文件扩展名集合（batch 命令默认按音频分批归档）
 AUDIO_PATTERNS = ("*.mp3", "*.wav", "*.ogg", "*.m4a", "*.aac", "*.flac")
 
+#: ``ppc batch`` 的批次输出目录名与批次子目录前缀
+BATCHES_DIRNAME = "batches"
+BATCH_PREFIX = "batch_"
+
+
+class BatchConflictError(ValueError):
+    """解散/重分批时检测到同名文件冲突（拒绝覆盖，保护数据）。"""
+
+
+@dataclass
+class VolumeArchivePlan:
+    """按卷归档预览条目（仅规划，不写 ZIP）。"""
+
+    volume: Path
+    archive_path: Path
+    files: list[Path]
+    total_size: int
+
 
 @dataclass
 class BatchInfo:
@@ -43,21 +61,38 @@ class FileCollector:
             return [pattern]
         return list(pattern)
 
+    def iter_batch_dirs(self, input_dir: Path) -> list[Path]:
+        """既有批次目录（``<input_dir>/batches/batch_*``），按名称排序。"""
+        batches_root = input_dir / BATCHES_DIRNAME
+        if not batches_root.is_dir():
+            return []
+        return sorted(
+            d for d in batches_root.iterdir()
+            if d.is_dir() and d.name.startswith(BATCH_PREFIX)
+        )
+
     def collect(self, input_dir: Path, pattern=None) -> list[tuple[int, Path]]:
-        """收集文件（支持单个模式或模式列表，去重并按编号排序）"""
+        """收集文件（顶层 + 既有 ``batches/batch_*`` 子目录，去重并按编号排序）
+
+        触发条件：目录曾被 ``ppc batch`` 归档过（文件已移入 ``batches/batch_*``）。
+        旧实现只 glob 顶层，重跑 batch / dry_run 时看不到已归档文件（报"未找到
+        音频文件"）；现在连同既有批次目录内的文件一起读取，支持重新分批。
+        """
         files = []
         seen = set()
+        roots = [input_dir, *self.iter_batch_dirs(input_dir)]
 
         for pat in self.normalize_patterns(pattern):
-            for file_path in input_dir.glob(pat):
-                if file_path in seen:
-                    continue
-                seen.add(file_path)
-                # 触发条件：文件名不含数字（prologue.mp3/epilogue.mp3 等）。
-                # 旧实现只在 re.search 命中时才收集，这些文件被**静默丢弃**
-                # ——既不归档也无告警（file_number 却对它们返回 0，语义矛盾）。
-                # 现在一律收集，无编号者按 0 排序（稳定排序保留文件名次序）。
-                files.append((self.file_number(file_path), file_path))
+            for root in roots:
+                for file_path in root.glob(pat):
+                    if file_path in seen:
+                        continue
+                    seen.add(file_path)
+                    # 触发条件：文件名不含数字（prologue.mp3/epilogue.mp3 等）。
+                    # 旧实现只在 re.search 命中时才收集，这些文件被**静默丢弃**
+                    # ——既不归档也无告警（file_number 却对它们返回 0，语义矛盾）。
+                    # 现在一律收集，无编号者按 0 排序（稳定排序保留文件名次序）。
+                    files.append((self.file_number(file_path), file_path))
 
         files.sort(key=lambda x: (x[0], x[1].name))
         return files
@@ -134,11 +169,102 @@ def _rollback_moves(moved_files: list[tuple[Path, Path]]):
         raise
 
 
+def prune_empty_batch_dirs(batches_root: Path) -> list[Path]:
+    """删除 ``batches`` 下已空的 ``batch_*`` 子目录；根目录也空则一并移除。
+
+    重新分批或解散后旧批次目录会被移空；只删除确实为空的目录（非空目录
+    与含子目录的批次目录保留），返回被删除的批次子目录列表。
+    """
+    removed: list[Path] = []
+    if not batches_root.is_dir():
+        return removed
+    for child in sorted(batches_root.iterdir()):
+        if child.is_dir() and child.name.startswith(BATCH_PREFIX):
+            try:
+                child.rmdir()
+            except OSError:
+                continue
+            removed.append(child)
+    with contextlib.suppress(OSError):
+        batches_root.rmdir()
+    return removed
+
+class BatchDissolver:
+    """解散 batch：把 ``<source>/batches/batch_*`` 内文件移回源目录并清理空目录。"""
+
+    def __init__(self, batches_dirname: str = BATCHES_DIRNAME, prefix: str = BATCH_PREFIX):
+        self._batches_dirname = batches_dirname
+        self._prefix = prefix
+
+    def batch_dirs(self, source_dir: Path) -> list[Path]:
+        """待解散的批次目录（``batches/batch_*``），按名称排序。"""
+        batches_root = source_dir / self._batches_dirname
+        if not batches_root.is_dir():
+            return []
+        return sorted(
+            d for d in batches_root.iterdir()
+            if d.is_dir() and d.name.startswith(self._prefix)
+        )
+
+    def plan(self, source_dir: Path) -> list[tuple[Path, Path]]:
+        """计算 ``(批内文件, 恢复目标路径)`` 清单；仅读盘，不改动任何文件。
+
+        冲突（源目录已有同名文件 / 多个批次目录含同名文件）会抛
+        :class:`BatchConflictError`——宁可不做也不覆盖已有数据。
+        """
+        moves: list[tuple[Path, Path]] = []
+        seen_names: dict[str, Path] = {}
+        conflicts: list[str] = []
+
+        for batch_dir in self.batch_dirs(source_dir):
+            for entry in sorted(batch_dir.iterdir(), key=lambda p: p.name):
+                if not entry.is_file():
+                    continue
+                if entry.name in seen_names:
+                    conflicts.append(f"{entry.name}（{seen_names[entry.name]} 与 {entry}）")
+                    continue
+                dest = source_dir / entry.name
+                if dest.exists():
+                    conflicts.append(f"{entry.name}（源目录已存在同名文件，批次内为 {entry}）")
+                    continue
+                seen_names[entry.name] = entry
+                moves.append((entry, dest))
+
+        if conflicts:
+            preview = "；".join(conflicts[:5])
+            more = f" 等共 {len(conflicts)} 处" if len(conflicts) > 5 else ""
+            raise BatchConflictError(f"存在同名文件冲突，已中止（未修改任何文件）：{preview}{more}")
+        return moves
+
+    def dissolve(
+        self, source_dir: Path, moves: list[tuple[Path, Path]] | None = None
+    ) -> tuple[list[Path], list[Path]]:
+        """执行解散：移动文件（失败整体回滚）并清理空批次目录。
+
+        返回 ``(恢复后的目标路径列表, 被删除的批次目录列表)``。
+        """
+        if moves is None:
+            moves = self.plan(source_dir)
+
+        moved: list[tuple[Path, Path]] = []
+        with _rollback_moves(moved):
+            for src, dest in moves:
+                shutil.move(str(src), str(dest))
+                moved.append((src, dest))
+
+        removed_dirs = prune_empty_batch_dirs(source_dir / self._batches_dirname)
+        return [dest for _src, dest in moves], removed_dirs
+
+
 class ArchiveWriter:
     """归档写入：批次目录移动（带回滚）、ZIP 归档。"""
 
     async def create_batch(self, batch: BatchInfo, output_dir: Path) -> BatchInfo:
-        """创建批次 - with rollback on failure"""
+        """创建批次 - with rollback on failure
+
+        重新分批时文件可能已经在目标批次目录内（同一路径）：直接跳过，避免
+        ``shutil.move`` 同路径失败；目标已存在同名文件则报错回滚（不覆盖数据）。
+        """
         batch_dir = output_dir / batch.name
         batch_dir.mkdir(parents=True, exist_ok=True)
 
@@ -146,6 +272,10 @@ class ArchiveWriter:
         with _rollback_moves(moved_files):
             for file_path in batch.files:
                 dest = batch_dir / file_path.name
+                if dest == file_path:
+                    continue
+                if dest.exists():
+                    raise FileExistsError(f"目标批次已存在同名文件，拒绝覆盖: {dest}")
                 shutil.move(str(file_path), str(dest))
                 moved_files.append((file_path, dest))
 
@@ -241,33 +371,50 @@ class VolumeDetector:
 
         return volume_subdir_count >= 2
 
+    def plan_archives(self, input_dir: Path, output_dir: Path) -> list[VolumeArchivePlan]:
+        """按卷规划 ZIP 归档清单（不写任何文件，供预览复用）。"""
+        plans: list[VolumeArchivePlan] = []
+        for vol_dir in sorted(d for d in input_dir.iterdir() if d.is_dir()):
+            chapter_files: list[Path] = []
+            for pat in self._patterns:
+                chapter_files.extend(vol_dir.glob(pat))
+            chapter_files = sorted(set(chapter_files))
+            if not chapter_files:
+                continue
+            plans.append(
+                VolumeArchivePlan(
+                    volume=vol_dir,
+                    archive_path=output_dir / f"{vol_dir.name}.zip",
+                    files=chapter_files,
+                    total_size=sum(f.stat().st_size for f in chapter_files),
+                )
+            )
+        return plans
+
     async def group_by_volume(self, input_dir: Path, output_dir: Path) -> tuple[list[Path], int]:
         """按卷目录打包 ZIP 归档，返回 (归档路径列表, 总字节数)。"""
-        subdirs = sorted([d for d in input_dir.iterdir() if d.is_dir()])
         created_archives: list[Path] = []
         total_bytes = 0
 
-        for vol_dir in subdirs:
-            chapter_files = []
-            for pat in self._patterns:
-                chapter_files.extend(vol_dir.glob(pat))
-            chapter_files = sorted(chapter_files)
-            if not chapter_files:
-                continue
-
-            archive_path = output_dir / f"{vol_dir.name}.zip"
-            await self._archive_writer.write_archive(archive_path, chapter_files)
-            created_archives.append(archive_path)
-            total_bytes += sum(f.stat().st_size for f in chapter_files)
+        for plan in self.plan_archives(input_dir, output_dir):
+            await self._archive_writer.write_archive(plan.archive_path, plan.files)
+            created_archives.append(plan.archive_path)
+            total_bytes += plan.total_size
 
         return created_archives, total_bytes
 
 
 __all__ = [
     "AUDIO_PATTERNS",
+    "BATCHES_DIRNAME",
+    "BATCH_PREFIX",
     "ArchiveWriter",
+    "BatchConflictError",
+    "BatchDissolver",
     "BatchInfo",
     "BatchPlanner",
     "FileCollector",
+    "VolumeArchivePlan",
     "VolumeDetector",
+    "prune_empty_batch_dirs",
 ]

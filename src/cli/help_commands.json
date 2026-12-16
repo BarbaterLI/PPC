@@ -269,7 +269,7 @@
   },
   "batch": {
     "category": "转换",
-    "desc": "批量归档。按批次或按卷把源目录中的 .txt 文件分批归档，支持预览模式。",
+    "desc": "批量归档。按批次或按卷把源目录中的音频文件分批归档，支持预览模式；可重读已分批目录重新分批，--unbatch 解散批次。",
     "usage": "ppc batch <source_dir> [options]",
     "examples": [
       {
@@ -283,6 +283,10 @@
       {
         "desc": "按卷归档指定批次大小",
         "cmd": "ppc batch ./txt -g -b 100"
+      },
+      {
+        "desc": "预览解散已有批次",
+        "cmd": "ppc batch ./txt --unbatch --dry-run"
       }
     ],
     "options": [
@@ -297,6 +301,10 @@
       {
         "name": "--group-by-volume, -g",
         "desc": "按卷归档"
+      },
+      {
+        "name": "--unbatch",
+        "desc": "解散已有批次（把 batches/batch_* 内文件移回源目录）"
       }
     ],
     "see_also": [

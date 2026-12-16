@@ -428,20 +428,24 @@ def batch(
     batch_size: int = typer.Option(None, "--batch-size", "-b", help="每批次文件数"),
     dry_run: bool = typer.Option(False, "--dry-run", "-d", help="预览模式"),
     group_by_volume: bool = typer.Option(False, "--group-by-volume", "-g", help="按卷归档"),
+    unbatch: bool = typer.Option(False, "--unbatch", help="解散已有批次（把 batches/batch_* 内文件移回源目录）"),
 ):
     """批量归档
 
-    按批次或按卷把源目录中的 .txt 文件分批归档,支持预览模式。
+    按批次或按卷把源目录中的音频文件分批归档,支持预览模式。
+    可重读曾 batch 过的目录(既有 batches/batch_* 一并参与重新分批);
+    用 --unbatch 解散已有批次,把批次内文件移回源目录。
 
     Examples:
         ppc batch ./txt -b 50
         ppc batch ./txt --dry-run --group-by-volume
         ppc batch ./txt -g -b 100
+        ppc batch ./txt --unbatch --dry-run
     """
     strict = bool((ctx.obj or {}).get("strict", False))
     from .commands.batch import handle_batch
 
-    handle_batch(source_dir, batch_size, dry_run, group_by_volume, strict)
+    handle_batch(source_dir, batch_size, dry_run, group_by_volume, strict, unbatch)
 
 
 @app.command("config")
