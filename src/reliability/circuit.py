@@ -99,18 +99,29 @@ class HalfOpenLimiter:
         # Used in canary mode to keep the gate deterministic yet simple.
         self._attempt_counter = 0
 
+    def window_limit(self) -> int:
+        """本半开周期允许同时在途的探针上限。
+
+        ``canary_ratio >= 1.0`` 表示「用满 ``half_open_max_calls``」，不再做比例
+        裁剪；否则按比例取整并至少保留 1 个探针（避免 0 让状态机永久卡在半开）。
+        """
+        if self._canary_ratio >= 1.0:
+            return self._max_calls
+        return max(1, min(self._max_calls, int(round(self._max_calls * self._canary_ratio))))
+
+    @property
+    def is_canary_limited(self) -> bool:
+        """当前半开窗口是否被金丝雀比例裁剪（未用满 ``max_calls``）。"""
+        return self.window_limit() < self._max_calls
+
     async def acquire(self) -> bool:
         async with self._lock:
-            if self._current_calls >= self._max_calls:
-                return False
             if self._canary_ratio <= 0.0:
                 # 语义上「0% 探活比例」= 不放任何探针。这个值会让状态机永久
                 # 卡在 half_open，因此由配置层（gt=0）拒绝，运行期保留旧语义。
                 return False
-            if self._canary_ratio < 1.0:
-                canary_window = max(1, int(round(self._max_calls * self._canary_ratio)))
-                if self._current_calls >= canary_window:
-                    return False
+            if self._current_calls >= self.window_limit():
+                return False
             self._current_calls += 1
             self._attempt_counter += 1
             return True
@@ -485,17 +496,14 @@ class CircuitBreaker:
                 self._stats.canary_allowed += 1
                 return True, False, True
             # No probe slot left: distinguish "max concurrency" from
-            # "canary quota exhausted" for metric purposes.
-            canary_window = max(
-                1,
-                int(round(self._half_open_limiter._max_calls * self._half_open_limiter._canary_ratio)),
-            )
-            is_canary = self._half_open_limiter.current_calls >= canary_window
-            if is_canary:
+            # "canary quota exhausted" for metric purposes. 当金丝雀比例用满
+            # ``half_open_max_calls``（is_canary_limited=False）时，拒绝属于
+            # 并发上限而非配额裁剪，仍记 rejected_calls。
+            if self._half_open_limiter.is_canary_limited:
                 self._stats.canary_rejected += 1
-            else:
-                self._stats.rejected_calls += 1
-            return False, is_canary, False
+                return False, True, False
+            self._stats.rejected_calls += 1
+            return False, False, False
         self._stats.rejected_calls += 1
         return False, False, False
 
@@ -719,11 +727,21 @@ class CircuitBreaker:
         return self._state == CircuitState.HALF_OPEN
 
     def retry_in_seconds(self) -> float:
-        """熔断开启时距离允许探活（half-open）的剩余秒数；非 OPEN 状态返回 0。
+        """距离下一次可真正发起调用还需等待的秒数（CLOSED 时返回 0）。
+
+        - OPEN：距离冷却期结束（转入 half-open）的剩余秒数；
+        - HALF_OPEN：探针名额已满而被拒的调用方必须等待在途探针释放，返回一个
+          **正等待**值（默认 3s，至少 1s、不超过 config.timeout），避免上层按
+          0s 立即重试反复撞 gate、把重试预算烧光；
+        - CLOSED：0（无需等待）。
 
         供上层重试逻辑计算退避时长：冷却期内用秒级退避重试只会被 gate
         瞬间拒绝、空耗重试预算，应等到冷却期结束再发起真正的探活调用。
         """
+        if self._state == CircuitState.HALF_OPEN:
+            # 在途探针的剩余时间未知，用一个保守的固定正等待（3s）兜底，
+            # 保证「至少非零」：调用方退避后再次尝试时，探针大概率已释放名额。
+            return max(1.0, min(self.config.timeout, 3.0))
         if self._state != CircuitState.OPEN:
             return 0.0
         if self._stats.last_failure_time is None:

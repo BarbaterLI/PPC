@@ -22,7 +22,7 @@ tts:
   # 语音模型（Azure Neural TTS）/ Voice model (Azure Neural TTS)
   voice: zh-CN-YunxiNeural
   # 并发请求数（1-64）/ Concurrent requests (1-64)
-  concurrency: 12
+  concurrency: 15
   # 失败重试次数 / Failure retry count
   retries: 6
   # 超时时间（秒），0表示自动推导 / Timeout (seconds), 0 means auto-derived
@@ -31,11 +31,11 @@ tts:
   # synthetic = fixed 基线 + adaptive 历史 + 启发式调控 / synthetic = fixed baseline + adaptive history + heuristic control
   timeout_mode: synthetic
   # 最小超时时间（秒）/ Minimum timeout (seconds)
-  timeout_min: 120
+  timeout_min: 60
   # 最大超时时间（秒）/ Maximum timeout (seconds)
-  timeout_max: 1200
+  timeout_max: 720
   # 超时历史记录条数 / Timeout history size
-  timeout_history_size: 1000
+  timeout_history_size: 240
   # 超时倍率 / Timeout multiplier
   timeout_multiplier: 2.0
   # --- 超时算法参数（单一实现 src/timeout/calculator.py）/ Timeout algorithm params ---
@@ -60,7 +60,7 @@ tts:
   # synthetic 模式 P90 低于当前超时的收缩触发比值 / Shrink trigger ratio (P90 vs current timeout)
   timeout_heuristic_shrink_ratio: 0.8
   # 最大分段长度（字符数）/ Maximum segment length (chars)
-  max_segment_length: 3000
+  max_segment_length: 2500
   # 最小分段长度（字符数）/ Minimum segment length (chars)
   min_segment_length: 100
   # 是否启用文本分段 / Enable text segmentation
@@ -78,7 +78,7 @@ tts:
   # 隔离区延迟（秒）/ Quarantine delay (seconds)
   quarantine_delay: 300.0
   # API并发数（None表示自动推导）/ API concurrency (None means auto-derived)
-  api_concurrency: 12
+  api_concurrency: 10
   # 音频速率（如 +40%, -10%）/ Audio rate (e.g. +40%, -10%)
   # 注意：cast.yml 里角色配置的 rate 是**相对此值的偏移**（两者相加）
   # Note: per-role `rate` in cast.yml is an OFFSET relative to this value
@@ -273,19 +273,10 @@ tts:
 # 文本分割配置 / Text Split Configuration
 # ============================================
 split:
-  # 章节检测预设: auto | chinese_novel | english_novel | default / Chapter detection preset
-  # auto = 多预设竞争：每套规则各切一遍，按五维结构评分（序号连续性/长度均匀性/数量合理性/标记一致性/覆盖率）选最优
+  # 章节检测预设: chinese_novel | english_novel | default / Chapter detection preset: chinese_novel | english_novel | default
   preset: chinese_novel
   # 最小章节长度（字符数）/ Minimum chapter length (chars)
   min_chapter_length: 100
-  # 带明确序号的短章是否保留（避免对话密集章/番外被按长度静默丢弃）/ Keep short numbered chapters
-  keep_short_numbered_chapters: true
-  # 章节标题行最大长度（超过即判为正文句子，压制误触发）/ Max heading length
-  heading_max_length: 40
-  # 剔除整行广告/站点水印 / Strip whole-line ads and site watermarks
-  strip_ads: true
-  # 剔除开头的目录页块 / Drop leading table-of-contents block
-  drop_toc_block: true
   # 编码回退列表（按优先级排序）/ Encoding fallback list (by priority)
   encoding_fallback:
   - utf-8
@@ -298,7 +289,7 @@ split:
   # 是否在章节标题后添加"========"分隔符 / Whether to add "========" separator after chapter title
   # true: 添加分隔符（如"第一章\n========"）/ true: add separator (e.g. "Chapter 1\n========")
   # false: 不添加分隔符，仅保留标题 / false: keep title only
-  add_title_separator: false
+  add_title_separator: true
   # 启用卷章体层级分割 / Enable volume-chapter-section hierarchical split
   hierarchical_split: false
   # 卷目录名前缀格式 / Volume directory name prefix format
@@ -351,10 +342,26 @@ reliability:
     exponential_base: 2.0
     jitter: 0.1
   tts_circuit:
-    failure_threshold: 5
-    half_open_max_calls: 3
-    success_threshold: 3
-    timeout_seconds: 60.0
+    # 触发策略: error_rate / consecutive_failures / slow_call_rate / combined
+    # 旧默认 combined 是「累计失败数 OR 错误率 OR 连续失败」：60s 窗口内只要凑够 5 次
+    # 偶发失败（15 并发下约 15% 失败率）就会开闸，把整批 15 个 worker 全停。
+    # 改为 error_rate：仅当窗口内调用数 ≥ minimum_calls 且失败率 ≥ failure_rate_threshold 才熔断。
+    trip_strategy: error_rate
+    # 冻结失败次数阈值（error_rate 策略下不生效；设大以防策略切回 combined 时绝对分支先触发）
+    failure_threshold: 50
+    # 错误率阈值（0.5 = 窗口内失败率 ≥ 50% 才熔断）
+    failure_rate_threshold: 0.5
+    # 触发率判定前的最小调用数（15 并发数秒即可达 100，避免小样本/冷启动误判）
+    minimum_calls: 100
+    # 半开状态最大并发探针数（对齐 15 并发流程，恢复期不再只放 1 个探针排队）
+    half_open_max_calls: 10
+    # 半开金丝雀比例: 1.0 = 用满 half_open_max_calls（旧默认 0.05 会把 3 压成 1）
+    half_open_canary_ratio: 1.0
+    # 半开状态连续成功次数达到该值后关闭熔断
+    success_threshold: 2
+    # 熔断冷却时长（秒）
+    timeout_seconds: 30.0
+    # 滑动窗口（秒）
     window_seconds: 60.0
   network_circuit:
     failure_threshold: 3

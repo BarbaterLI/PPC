@@ -18,6 +18,7 @@ import aiohttp
 
 from src.core.exceptions import (
     NetworkError,
+    NoAudioReceivedError,
     PermanentError,
     QuotaError,
     TransientError,
@@ -277,9 +278,9 @@ class EdgeTTSClient(ABC):
 
         # Edge TTS library-specific exceptions (looked up by name).
         if cls_name == "NoAudioReceived":
-            no_audio_exc = TransientError("Edge TTS returned no audio (transient)")
-            no_audio_exc.error_code = "TTS_NO_AUDIO_RECEIVED"
-            return no_audio_exc
+            # 专用子类：带 error_code 且可被熔断器 exclude_exceptions 识别，
+            # 空音频不计入全局熔断失败窗口（多用 UA/MUID 轮换恢复）。
+            return NoAudioReceivedError("Edge TTS returned no audio (transient)")
         if cls_name == "SkewAdjustmentError":
             return TransientError("Edge TTS skew adjustment failure (transient)")
         if cls_name == "WebSocketError":

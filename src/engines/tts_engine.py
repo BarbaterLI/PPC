@@ -34,6 +34,7 @@ from src.core import BaseEngine
 from src.core.exceptions import (
     ErrorCodes,
     NetworkError,
+    NoAudioReceivedError,
     PermanentError,
     PPCTimeoutError,
     QuotaError,
@@ -246,9 +247,17 @@ class SegmentMerger:
             temp_files: list[Path] = [cache_dir / f"{output_path.stem}_seg_{i:03d}.mp3" for i, _ in results]
             for i, r in results:
                 if not r.success:
+                    # NoAudioReceived 是 MUID/UA 侧可恢复状况，需保留专用错误码：
+                    # 否则被改写成 SEGMENT_i_FAILED 后，外层既无法走 tts_no_audio
+                    # 静默重试，也会把一个空音频段错误地计入全局熔断失败。
+                    error_code = (
+                        ErrorCodes.TTS_NO_AUDIO_RECEIVED.value
+                        if r.error_code == ErrorCodes.TTS_NO_AUDIO_RECEIVED.value
+                        else f"SEGMENT_{i}_FAILED"
+                    )
                     return ExecutionResult.fail(
                         error=f"分段 {i} 合成失败: {r.error}",
-                        error_code=f"SEGMENT_{i}_FAILED",
+                        error_code=error_code,
                     )
 
             return await self._engine._finalize_merged_audio(output_path, cache_dir, temp_files, start_time)
@@ -339,6 +348,10 @@ class TTSEngine(BaseEngine[str, Path]):
         # 共享 registry 实例 + 构造期显式复位：新引擎从干净状态开始，
         # 不继承其它引擎/其它测试积累的熔断历史（注册表不再被覆盖）。
         self.circuit_breaker.reset_sync()
+        # NoAudioReceived（空音频）多为 MUID/UA 被限、轮换即可恢复，不代表
+        # 服务整体不可用：不计入全局熔断失败统计，交由 tts_no_audio 静默重试 /
+        # UA 轮换验证消化（否则 15 并发下一次突发空音频就足以凑满熔断阈值）。
+        self.circuit_breaker.exclude_exceptions(NoAudioReceivedError)
 
         self._timeout_history = TimeoutHistory(max_size=self.tts_config.timeout_history_size)
         # calculator 与 wrapper 共享同一 history 实例：
@@ -735,8 +748,14 @@ class TTSEngine(BaseEngine[str, Path]):
                         **extra,
                     )
                     if disable_timeout:
-                        return await call
-                    return await asyncio.wait_for(call, timeout=timeout_seconds)
+                        written_result = await call
+                    else:
+                        written_result = await asyncio.wait_for(call, timeout=timeout_seconds)
+                    if not isinstance(written_result, int) or written_result <= 0:
+                        # 0 字节 = 空音频（NoAudioReceived 的另一种表现）：转成专用
+                        # 异常，由熔断器排除（不计失败）并走 tts_no_audio 静默重试。
+                        raise NoAudioReceivedError("Edge TTS returned 0 bytes of audio")
+                    return written_result
 
                 # 文件级单次 gate：分段路径由 synthesize_segmented 统一入闸后，
                 # 各段到这里只做 API 调用不再重复走熔断；单段路径仍在此入闸。
@@ -1674,6 +1693,10 @@ class TTSEngine(BaseEngine[str, Path]):
                 voices=voices,
             )
             if not result.success or result.data is None:
+                if result.error_code == ErrorCodes.TTS_NO_AUDIO_RECEIVED.value:
+                    # 抛专用异常：熔断器对其 exclude_exceptions（不计失败），
+                    # 交回上层走静默重试 / UA 轮换。
+                    raise NoAudioReceivedError(result.error or "分段合成未收到音频")
                 raise RuntimeError(result.error or "分段合成失败")
             return result.data
 
@@ -1695,6 +1718,11 @@ class TTSEngine(BaseEngine[str, Path]):
                 error=f"熔断器 {e.breaker_name or 'tts'} 开启，{remaining:.0f}s 后重试",
                 error_code=ErrorCodes.TTS_CIRCUIT_OPEN.value,
             )
+        except (TransientError, PermanentError, QuotaError, NetworkError) as e:
+            # 被 exclude_exceptions 排除（如 NoAudioReceivedError）的异常原样
+            # 上抛、不计熔断失败，但需按正常错误分类返回结果。
+            self.tts_stats.record_error(e)
+            return self._classify_error_result(e)
         return ExecutionResult.ok(path)
 
     # ------------------------------------------------------------------

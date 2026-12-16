@@ -18,6 +18,7 @@ from ..config import PPCConfig
 from ..core.exceptions import ErrorCodes, ExecutorError
 from ..reliability import (
     BatchResult,
+    CircuitBreakerError,
     ExecutionMetrics,
     ExecutionResult,
     RetryPolicy,
@@ -806,8 +807,18 @@ class TTSExecutor(BaseExecutor[Path, Any]):
             total=total, succeeded=succeeded, failed=failed, results=results, duration=time.time() - start_time
         )
 
+    #: 熔断器拒绝（任务未真正到达上游、被 gate 挡回）不消耗 ``max_retries``
+    #: 的尝试预算，但也不能无限等待：单个任务最多被挡回 N 次，超过按失败处理。
+    _MAX_BREAKER_DEFERRALS = 10
+
     async def _execute_task_with_retry(self, task: TTSTask, worker_id: str, progress_handler: Any | None = None):
-        """执行单个任务：外层按 retry_policy 重试，no_audio 错误走静默重试。"""
+        """执行单个任务：外层按 retry_policy 重试，no_audio 错误走静默重试。
+
+        熔断器拒绝（``TTS_CIRCUIT_OPEN`` / ``CircuitBreakerError``）不是任务
+        自身失败：任务根本没发到上游，只是被熔断 gate 挡回。此类结果**不消耗**
+        ``max_retries`` 的尝试预算，按熔断器剩余等待时间退避后继续重试，避免
+        恢复期把一批本来能成功的任务烧光重试预算、误判永久失败。
+        """
         task.status = "running"
 
         if progress_handler:
@@ -819,12 +830,21 @@ class TTSExecutor(BaseExecutor[Path, Any]):
 
         last_error: str | None = None
         last_was_no_audio = False
-        for attempt in range(max_retries + 1):
+        attempt = 0  # 已消耗的真实尝试（0-based，与 _prepare_retry 约定一致）
+        breaker_deferrals = 0  # 被熔断 gate 挡回的次数（独立上限，不占尝试预算）
+
+        while attempt <= max_retries:
             task.attempts = attempt + 1
 
             try:
                 result = await self.execute(task.input_file, task.output_file)
             except Exception as e:
+                if isinstance(e, CircuitBreakerError):
+                    breaker_deferrals += 1
+                    if await self._defer_breaker_rejection(task, breaker_deferrals, progress_handler, str(e)):
+                        continue
+                    await self._handle_task_failure(task, str(e), progress_handler, attempt)
+                    return
                 last_error = str(e)
                 last_was_no_audio = False
                 if await self._prepare_retry(
@@ -838,6 +858,7 @@ class TTSExecutor(BaseExecutor[Path, Any]):
                     delay_override=self._breaker_recovery_delay(),
                     error=e,
                 ):
+                    attempt += 1
                     continue
                 await self._handle_task_failure(task, last_error, progress_handler, attempt)
                 return
@@ -849,8 +870,23 @@ class TTSExecutor(BaseExecutor[Path, Any]):
             last_error = result.error or last_error
             last_was_no_audio = _is_no_audio_error(result)
 
+            # 熔断器拒绝：不消耗尝试预算，等熔断器可探活后再试。
+            if result.error_code == ErrorCodes.TTS_CIRCUIT_OPEN.value:
+                breaker_deferrals += 1
+                if await self._defer_breaker_rejection(
+                    task, breaker_deferrals, progress_handler, result.error or "熔断器开启"
+                ):
+                    continue
+                await self._handle_task_failure(
+                    task, f"熔断器持续开启，任务未能执行: {result.error}", progress_handler, attempt
+                )
+                return
+
             if last_was_no_audio and no_audio_cfg.enabled:
                 if await self._handle_no_audio_retry(task, no_audio_cfg, progress_handler):
+                    # 保持既有语义：no_audio 静默重试同样推进外层循环计数
+                    # （旧 for-range 循环每轮自增，耗尽后由下方兜底落为失败）。
+                    attempt += 1
                     continue
                 return
 
@@ -865,6 +901,7 @@ class TTSExecutor(BaseExecutor[Path, Any]):
                 delay_override=self._breaker_recovery_delay(),
                 error=_fatal_error_from_message(result.error),
             ):
+                attempt += 1
                 continue
             await self._handle_task_failure(
                 task, f"重试 {max_retries} 次后仍失败: {result.error}", progress_handler, attempt
@@ -886,6 +923,46 @@ class TTSExecutor(BaseExecutor[Path, Any]):
                 await self._handle_task_failure(
                     task, f"重试 {max_retries} 次后仍失败: {last_error}", progress_handler, max_retries
                 )
+
+    async def _defer_breaker_rejection(
+        self,
+        task: TTSTask,
+        deferral_count: int,
+        progress_handler: Any | None,
+        error_msg: str,
+    ) -> bool:
+        """熔断 gate 拒绝后的退避等待；返回 True 表示继续重试（不消耗尝试预算）。
+
+        等待时长取自熔断器自身状态：
+        - OPEN：冷却期剩余秒数（醒来恰逢 half-open 探活窗口）；
+        - HALF_OPEN：正等待（探针名额已满，等在途探针释放）；
+        - 状态已恢复/不可用：短退避 0.5s，避免 0 延迟紧循环原地撞 gate。
+        """
+        if deferral_count > self._MAX_BREAKER_DEFERRALS:
+            logger.error(
+                "任务 %s 被熔断器挡回 %d 次仍未恢复，按失败处理：%s",
+                task.input_file.name,
+                deferral_count - 1,
+                error_msg,
+            )
+            return False
+
+        delay = self._breaker_recovery_delay()
+        if delay <= 0:
+            delay = 0.5
+
+        logger.warning(
+            "任务 %s 被熔断器挡回，%.1fs 后重试（不计入重试次数，等待 %d/%d）：%s",
+            task.input_file.name,
+            delay,
+            deferral_count,
+            self._MAX_BREAKER_DEFERRALS,
+            error_msg,
+        )
+        if progress_handler:
+            progress_handler.on_retry(task.id, task.attempts, error_msg, delay)
+        await asyncio.sleep(delay)
+        return True
 
     async def _prepare_retry(
         self,
@@ -937,16 +1014,20 @@ class TTSExecutor(BaseExecutor[Path, Any]):
         return True
 
     def _breaker_recovery_delay(self) -> float:
-        """熔断器开启时的剩余冷却秒数；未开启或不可用时返回 0。
+        """熔断器开启/半开期的剩余等待秒数；正常状态或不可用时返回 0。
 
-        冷却期内按秒级退避重试只会被熔断 gate 瞬间拒绝、空耗重试预算，
-        上层应等待该时长后再发起下一次尝试（那将落在 half-open 探活窗口）。
+        - OPEN：冷却期剩余秒数（睡着等冷却结束，落在 half-open 探活窗口）；
+        - HALF_OPEN：探针名额已满被拒时返回正等待值（见
+          :meth:`CircuitBreaker.retry_in_seconds`），避免被拒任务按 0s 立即
+          重试反复撞 gate、烧光重试预算。
         """
         engine = self._engine
         if engine is None:
             return 0.0
         breaker = getattr(engine, "circuit_breaker", None)
-        if breaker is None or not breaker.is_open():
+        if breaker is None:
+            return 0.0
+        if not (breaker.is_open() or breaker.is_half_open()):
             return 0.0
         return breaker.retry_in_seconds()
 

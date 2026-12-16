@@ -35,7 +35,9 @@ class RetryStrategyConfig(BaseModel):
 class CircuitBreakerConfig(BaseModel):
     """熔断器配置"""
 
-    failure_threshold: int = Field(default=5, ge=1, le=20, description="失败次数阈值")
+    # 上限放宽到 1000：error_rate / consecutive_failures 策略下该字段不生效，
+    # 可配置为远高于期望窗口调用量的值作为回退到 combined 时的安全垫。
+    failure_threshold: int = Field(default=5, ge=1, le=1000, description="失败次数阈值")
     success_threshold: int = Field(default=3, ge=1, le=10, description="成功次数阈值")
     timeout_seconds: float = Field(default=60.0, ge=10.0, le=300.0, description="熔断超时时间(秒)")
     half_open_max_calls: int = Field(default=3, ge=1, le=10, description="半开状态最大调用数")

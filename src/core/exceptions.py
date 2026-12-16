@@ -206,6 +206,18 @@ class TransientError(TTSClientError):
     """
 
 
+class NoAudioReceivedError(TransientError):
+    """Edge TTS 返回空音频流（NoAudioReceived）。
+
+    通常意味着当前 MUID / UA 被限或被屏蔽（轮换即可恢复），不代表服务整体
+    不可用；调用方应将其排除出全局熔断失败统计，交由独立的静默重试 /
+    UA 轮换逻辑消化（``reliability.tts_no_audio``）。
+    """
+
+    def __init__(self, message: str = "Edge TTS returned no audio (transient)"):
+        super().__init__(message, error_code="TTS_NO_AUDIO_RECEIVED")
+
+
 class PermanentError(TTSClientError):
     """Non-recoverable failures (invalid input, malformed response).
 
