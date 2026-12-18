@@ -221,11 +221,11 @@ const handleWizardComplete = (data: {
 }) => {
   editedValues.value = {
     ...editedValues.value,
-    'tts.default_voice': data.voice,
+    'tts.voice': data.voice,
     'tts.concurrency': String(data.concurrency),
     'tts.rate': data.rate,
     'tts.retries': String(data.maxRetries),
-    'tts.backend': data.outputBackend,
+    'tts.anti_risk_control.backend': data.outputBackend,
     'output.default_format': data.outputFormat,
   }
   wizardOpen.value = false

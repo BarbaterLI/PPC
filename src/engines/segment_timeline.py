@@ -110,6 +110,8 @@ class SegmentTimeline:
 
         from .edge_tts.srt_composer import Subtitle, compose
 
+        # 先过滤空文本 cue，再连续编号，避免空 cue 造成 SRT 序号跳号
+        valid_cues = [cue for cue in self.cues if cue.text.strip()]
         subs = [
             Subtitle(
                 index=i,
@@ -117,8 +119,7 @@ class SegmentTimeline:
                 end=timedelta(microseconds=cue.end_ticks / 10),
                 content=cue.text,
             )
-            for i, cue in enumerate(self.cues, start=1)
-            if cue.text.strip()
+            for i, cue in enumerate(valid_cues, start=1)
         ]
         return compose(subs) if subs else ""
 

@@ -452,7 +452,7 @@ class EdgeTTSHttpClient(EdgeTTSClient):
         if self._muid_manager is not None:
             self._muid_manager.invalidate()
         current_ua = getattr(communicate, "last_selected_ua", None)
-        if current_ua is None:
+        if current_ua is None or self._ua_health_filter is None:
             return False
 
         marked = self._ua_health_filter.record_no_audio(current_ua)
@@ -502,7 +502,8 @@ class EdgeTTSHttpClient(EdgeTTSClient):
         # fault, and revoking would discard a valid threshold mark (also
         # breaks MUID-rotation retries on single-UA pools).
         if (
-            verification.attempts > 0
+            self._ua_health_filter is not None
+            and verification.attempts > 0
             and verification.attempts >= verification.max_attempts
             and len(verification.tried) >= 2
             and verification.marked

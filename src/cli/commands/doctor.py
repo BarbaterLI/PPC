@@ -138,7 +138,7 @@ def check_config(rep: Report, config_path: Path | None) -> None:
     try:
         from src.config import ConfigManager
 
-        cfg = ConfigManager(config_path).get_config()
+        cfg = ConfigManager(config_file=config_path).get_config()
         tts = cfg.tts
         rep.add(
             "配置文件",

@@ -25,11 +25,34 @@ def _config_path(output, config_manager):
 def _config_wizard(output, config_manager, full: bool):
     result = output.config_wizard(full=full)
     if result:
+        failed: dict[str, str] = {}
+        applied: dict[str, object] = {}
         for config_key, config_value in result.items():
-            config_manager.set(config_key, config_value, persist=True)
+            try:
+                if config_manager.set(config_key, config_value, persist=True):
+                    applied[config_key] = config_value
+                else:
+                    failed[config_key] = "保存失败"
+            except ValueError as exc:
+                failed[config_key] = str(exc)
+
+        if failed:
+            details = {k: str(v) for k, v in applied.items()}
+            details.update({k: f"未写入: {v}" for k, v in failed.items()})
+            output.warning_panel(
+                f"配置向导部分失败：{len(failed)} 项未写入",
+                title="配置向导",
+                details=details,
+            )
+            raise CLIError(
+                E.E_CONFIG_INVALID,
+                f"配置向导写入失败: {'; '.join(f'{k}: {v}' for k, v in failed.items())}",
+            )
 
         output.success_panel(
-            f"已更新 {len(result)} 项配置", title="配置向导完成", details={k: str(v) for k, v in result.items()}
+            f"已更新 {len(applied)} 项配置",
+            title="配置向导完成",
+            details={k: str(v) for k, v in applied.items()},
         )
 
 
@@ -52,7 +75,16 @@ def _config_get(output, config_manager, key: str | None):
 
 def _config_set(output, config_manager, key: str | None, value: str | None, temp: bool):
     if key and value:
-        config_manager.set(key, value, persist=not temp)
+        try:
+            ok = config_manager.set(key, value, persist=not temp)
+        except ValueError as exc:
+            raise CLIError(
+                E.E_BUSINESS,
+                f"配置设置失败: {exc}",
+                hint="使用 'ppc config show' 查看可用配置键",
+            ) from exc
+        if not ok:
+            raise CLIError(E.E_BUSINESS, f"配置保存失败: {key}")
         if temp:
             output.warning_panel(
                 f"临时设置：{key} = {value}",

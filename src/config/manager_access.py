@@ -6,7 +6,8 @@ Pydantic 段级校验，并重建完整 PPCConfig 模型。
 
 import copy
 import logging
-from typing import Any
+import types
+from typing import Annotated, Any, Union, get_args, get_origin
 
 from pydantic import BaseModel, ValidationError
 
@@ -17,7 +18,9 @@ from src.config.schemas import (
     CoreConfig,
     DistributedConfig,
     ExtensionConfig,
+    FanqieConfig,
     NetworkConfig,
+    OutputConfig,
     PerformanceConfig,
     PPCConfig,
     ReliabilityConfig,
@@ -42,7 +45,52 @@ class ConfigAccessor:
         "reliability": ReliabilityConfig,
         "distributed": DistributedConfig,
         "extensions": ExtensionConfig,
+        "fanqie": FanqieConfig,
+        "output": OutputConfig,
     }
+
+    @staticmethod
+    def _resolve_model_type(annotation: Any) -> type[BaseModel] | None:
+        """从字段类型注解中解析出嵌套的 Pydantic 模型类型（解包 Optional/Union/Annotated）。"""
+        origin = get_origin(annotation)
+        if origin is Annotated:
+            return ConfigAccessor._resolve_model_type(get_args(annotation)[0])
+        if origin in (Union, types.UnionType):
+            for arg in get_args(annotation):
+                if arg is type(None):
+                    continue
+                resolved = ConfigAccessor._resolve_model_type(arg)
+                if resolved is not None:
+                    return resolved
+            return None
+        if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+            return annotation
+        return None
+
+    def _validate_key(self, key: str) -> None:
+        """校验点号路径键必须是 schema 中真实存在的字段路径。
+
+        防止写入不存在的键（如 ``tts.backend``、``tts.punctuations[0]``）：
+        这类键会被 Pydantic 忽略而静默无效，却会污染 ``_config_dict`` 并
+        被持久化到 config.yml。非法路径抛出 ``ValueError``。
+        """
+        if not isinstance(key, str) or not key.strip():
+            raise ValueError("配置键不能为空")
+        keys = key.split(".")
+        if any(not part.strip() for part in keys):
+            raise ValueError(f"配置键格式非法: {key}")
+
+        model: type[BaseModel] = PPCConfig
+        for idx, part in enumerate(keys):
+            fields = model.model_fields
+            if part not in fields:
+                raise ValueError(f"未知配置键: {key}（{model.__name__} 无字段 {part!r}）")
+            if idx == len(keys) - 1:
+                break
+            next_model = self._resolve_model_type(fields[part].annotation)
+            if next_model is None:
+                raise ValueError(f"配置键路径无效: {key}（{'.'.join(keys[: idx + 1])} 不是配置段）")
+            model = next_model
 
     def __init__(self, store: ConfigStore) -> None:
         self._store = store
@@ -68,6 +116,7 @@ class ConfigAccessor:
 
     def set(self, key: str, value: Any, persist: bool = True) -> bool:
         store = self._store
+        self._validate_key(key)
         keys = key.split(".")
         config_dict = copy.deepcopy(store._config_dict)
 
@@ -83,7 +132,14 @@ class ConfigAccessor:
         if len(keys) >= 2 and section_name in self.SECTION_MODELS:
             self._validate_section(config_dict, section_name, key)
 
-        store._config = PPCConfig(**config_dict)
+        try:
+            store._config = PPCConfig(**config_dict)
+        except ValidationError as e:
+            errors = []
+            for error in e.errors():
+                field_path = ".".join(str(loc) for loc in error["loc"])
+                errors.append(f"{field_path}: {error['msg']}")
+            raise ValueError(f"配置值验证失败: {key} - {'; '.join(errors)}") from None
         store._config_dict = self._normalize_dict(store._config, config_dict)
         store._dirty = True
 

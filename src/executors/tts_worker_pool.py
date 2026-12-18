@@ -99,6 +99,11 @@ class WorkerPool:
         self._progress_handler = progress_handler
         self.workers = []
         if self.ramp_up_controller is not None:
+            # 重复 start()（同一池服务多批）时重置预热状态：上一批结束信号量
+            # 已回满为 concurrency、_ramp_up_released 已达 target-1，不重置则
+            # 第二批直接全并发运行、预热被跳过。
+            self._ramp_up_released = 0
+            self.semaphore = asyncio.Semaphore(1)
             self.ramp_up_controller.start()
             ramp_up_task = asyncio.create_task(self._ramp_up_adjuster())
             self._ramp_up_task = ramp_up_task

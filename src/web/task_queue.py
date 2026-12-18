@@ -171,7 +171,7 @@ class TaskStore:
                 "progress": progress,
                 "message": message,
             }
-            return _Notify((subscribers, "progress", snapshot))
+            return (subscribers, "progress", snapshot)
 
     def complete(self, task_id: str, result: dict[str, Any]) -> _Notify | None:
         with self._lock:
@@ -187,7 +187,7 @@ class TaskStore:
             # Snapshot subscribers under lock (terminal COMPLETED status
             # makes the race benign, but snapshot for consistency).
             subscribers = list(task._subscribers)
-            return _Notify((subscribers, "complete", result))
+            return (subscribers, "complete", result)
 
     def fail(self, task_id: str, error: str) -> _Notify | None:
         with self._lock:
@@ -202,7 +202,7 @@ class TaskStore:
             # Snapshot subscribers + payload under lock.
             subscribers = list(task._subscribers)
             data = {"message": error}
-            return _Notify((subscribers, "error", data))
+            return (subscribers, "error", data)
 
     def cancel(self, task_id: str) -> _Notify | bool:
         with self._lock:
@@ -221,7 +221,7 @@ class TaskStore:
             # consistency with other notify paths).
             subscribers = list(task._subscribers)
             data = {"message": "Task cancelled"}
-            return _Notify((subscribers, "error", data))
+            return (subscribers, "error", data)
 
     def mark_cancelled(self, task_id: str) -> _Notify | None:
         with self._lock:
@@ -233,7 +233,7 @@ class TaskStore:
             # Snapshot subscribers + payload under lock.
             subscribers = list(task._subscribers)
             data = {"message": "Task cancelled"}
-            return _Notify((subscribers, "error", data))
+            return (subscribers, "error", data)
 
 
 class EventBroker:

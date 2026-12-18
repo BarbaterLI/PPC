@@ -154,7 +154,7 @@ def _rss_mb() -> float:
 def bench_merge(segments: int = 60, silence_ms: int = 100) -> dict[str, Any]:
     """测量当前 AudioMerger 合并 N 段的耗时/内存放大/时长正确性。
 
-    若未来出现零解码快路径（src.audio.mp3_concat），自动对比其耗时。
+    并对比同构 MP3 零解码快路径（src.audio.mp3_concat）的耗时。
     """
     result: dict[str, Any] = {}
     workdir = Path(tempfile.mkdtemp(prefix="ppc_bench_merge_"))
@@ -190,7 +190,7 @@ def bench_merge(segments: int = 60, silence_ms: int = 100) -> dict[str, Any]:
         if not mr.success:
             result["pydub"]["error"] = mr.error
 
-        # 快路径（若已实现）：src/audio/mp3_concat.py 暴露 concat_mp3_files(paths, out, silence_ms)
+        # 快路径：同构 MP3 零解码拼接（src/audio/mp3_concat.py）
         try:
             from ...audio.mp3_concat import concat_mp3_files  # type: ignore[import-not-found]
 
@@ -205,8 +205,8 @@ def bench_merge(segments: int = 60, silence_ms: int = 100) -> dict[str, Any]:
                 "duration_probe_s": _probe_duration(out_fast),
                 "duration_expected_s": round(expected, 2),
             }
-        except ImportError:
-            result["fast_join"] = {"pending": "src.audio.mp3_concat 尚未实现（W2-D）"}
+        except ImportError as e:
+            result["fast_join"] = {"error": f"fast_join 不可用（导入失败: {e}）"}
         return result
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
@@ -426,8 +426,8 @@ def _render_report(results: dict[str, Any]) -> None:
                 r = mg.get(route)
                 if not r:
                     continue
-                if r.get("pending"):
-                    _c.print(f"    {route}: {r['pending']}")
+                if r.get("error"):
+                    _c.print(f"    {route}: {r['error']}")
                     continue
                 _c.print(
                     f"    {route}: wall={r.get('wall_ms')}ms rss={r.get('rss_delta_mb')}MB "

@@ -23,7 +23,7 @@ def node_start(host: str, port: int, max_concurrency: int, config_path: Path | N
     """处理分布式节点命令 - 启动 TTS 节点服务。"""
     output = get_output()
 
-    config_manager = ConfigManager(config_path)
+    config_manager = ConfigManager(config_file=config_path)
     config = config_manager.get_config()
 
     node_config = {
@@ -140,7 +140,7 @@ def master_start(
     """
     output = get_output()
 
-    config_manager = ConfigManager(config_path)
+    config_manager = ConfigManager(config_file=config_path)
     config = config_manager.get_config()
 
     worker_addresses = list(worker_nodes or [])
@@ -184,7 +184,7 @@ def dist_convert(
     """
     output = get_output()
 
-    config_manager = ConfigManager(config_path)
+    config_manager = ConfigManager(config_file=config_path)
     _ = config_manager.get_config()  # 触发默认配置初始化
 
     base = master_endpoint.rstrip("/")
@@ -359,7 +359,7 @@ def distributed_status(config_path: Path | None, export: Path | None, human: boo
         output.show_banner()
         output.print_panel("PPC_NEXT 分布式状态", title="分布式状态", style="primary")
 
-    config_manager = ConfigManager(config_path)
+    config_manager = ConfigManager(config_file=config_path)
     config = config_manager.get_config()
 
     async def run_status():
@@ -408,7 +408,7 @@ def add_node(host: str, port: int, max_concurrency: int, config_path: Path | Non
 
     output.print_panel("PPC_NEXT 添加分布式节点", title="添加节点", style="primary")
 
-    config_manager = ConfigManager(config_path)
+    config_manager = ConfigManager(config_file=config_path)
     config = config_manager.get_config()
 
     async def run_add_node():

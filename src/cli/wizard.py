@@ -129,7 +129,7 @@ class WizardMixin:
             default="auto",
             console=self.console,
         )
-        config["tts.backend"] = backend
+        config["tts.anti_risk_control.backend"] = backend
 
         rate_limit = Prompt.ask(
             "每秒请求限制 (rate_limit, 0=不限制)",
@@ -147,7 +147,7 @@ class WizardMixin:
             console=self.console,
         ).strip()
         if proxy:
-            config["tts.proxy"] = proxy
+            config["tts.anti_risk_control.proxy"] = proxy
 
     def _wizard_ask_timeout(self, config: dict[str, Any], full: bool) -> None:
         timeout_mode_options = [

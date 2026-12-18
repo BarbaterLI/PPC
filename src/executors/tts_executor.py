@@ -625,11 +625,13 @@ class TTSExecutor(BaseExecutor[Path, Any]):
         return self._build_batch_result(total, start_time)
 
     async def _drain_quarantine(self, progress_handler: Any | None, max_rounds: int = 8) -> None:
-        """在隔离延迟到期后把隔离任务重新入队并重试。
+        """把已到期的隔离任务重新入队并重试。
 
         仅在 ``_quarantine_queue`` 已启用且存在到期任务时生效；`max_rounds`
-        上限防止 delay=0 + 持续失败时无限循环。其余未到期任务留待下次
-        ``--resume`` 处理。
+        上限防止 delay=0 + 持续失败时无限循环。尚未到期的隔离任务不在这里
+        阻塞等待（默认 delay=300s，原地等待会让批次结束挂起数分钟）：它们
+        以 ``quarantined`` 状态保存在检查点中，下次运行由
+        ``_resume_from_checkpoint`` 重新入队重试。
         """
         if self._quarantine_queue is None:
             return
@@ -637,6 +639,9 @@ class TTSExecutor(BaseExecutor[Path, Any]):
         for _ in range(max_rounds):
             ready = self._quarantine_queue.get_ready_tasks()
             if not ready:
+                remaining = len(self._quarantine_queue)
+                if remaining:
+                    logger.info("%d 个隔离任务尚未到期，将在下次运行从检查点恢复重试", remaining)
                 return
 
             for q_task in ready:
@@ -675,6 +680,8 @@ class TTSExecutor(BaseExecutor[Path, Any]):
             checkpoint_data.pending_tasks,
         )
 
+        restored = 0
+        skipped_existing = 0
         for _stored_id, checkpoint_task in checkpoint_data.tasks.items():
             # 旧检查点可能以文件名 stem 作为 task_id（rebuild_from_cache 旧
             # 实现），新版统一为 make_task_id。此处一律换算成规范 ID：
@@ -688,11 +695,15 @@ class TTSExecutor(BaseExecutor[Path, Any]):
             if checkpoint_task.status == "completed":
                 continue
 
-            # failed/running 都重置为 pending 以便重新处理
-            # failed: 保留 error 用于诊断；pending/running: 清空旧 error
-            if checkpoint_task.status in ("pending", "running", "failed"):
+            # failed/running/quarantined 都重置为 pending 以便重新处理
+            # failed/quarantined: 保留 error 用于诊断；pending/running: 清空旧 error
+            if checkpoint_task.status in ("pending", "running", "failed", "quarantined"):
                 resume_status = "pending"
-                resume_error = checkpoint_task.error if checkpoint_task.status == "failed" else None
+                resume_error = (
+                    checkpoint_task.error
+                    if checkpoint_task.status in ("failed", "quarantined")
+                    else None
+                )
             else:
                 resume_status = checkpoint_task.status
                 resume_error = checkpoint_task.error
@@ -700,6 +711,7 @@ class TTSExecutor(BaseExecutor[Path, Any]):
             # 同一规范 ID 已恢复（旧检查点同时存在 stem 与 md5 两条记录）：
             # 只保留先到者，避免同一任务重复入队/并发合成。
             if task_id in self._tasks:
+                skipped_existing += 1
                 continue
 
             task = TTSTask(
@@ -715,6 +727,7 @@ class TTSExecutor(BaseExecutor[Path, Any]):
                 no_audio_retries=getattr(checkpoint_task, "no_audio_retries", 0),
             )
             self._tasks[task_id] = task
+            restored += 1
 
             if task.status == "pending":
                 await self._require_pool().enqueue(task)
@@ -726,9 +739,11 @@ class TTSExecutor(BaseExecutor[Path, Any]):
                     progress_handler.register_task(task_id, input_path.name)
 
         logger.info(
-            "已恢复 %d 个任务，其中 %d 个已完成",
-            len(self._tasks),
-            len(self._tasks) - self._require_pool().queue.qsize(),
+            "从检查点恢复 %d 个待处理任务（检查点共 %d 个任务，已完成 %d 个，跳过已有 %d 个）",
+            restored,
+            checkpoint_data.total_tasks,
+            checkpoint_data.completed_tasks,
+            skipped_existing,
         )
         return True
 
@@ -1082,7 +1097,10 @@ class TTSExecutor(BaseExecutor[Path, Any]):
         task.error = error
         logger.error("任务失败：%s, 错误：%s", task.input_file.name, error)
 
-        if self._quarantine_queue and not skip_quarantine:
+        # 注意用 is not None：QuarantineQueue.__bool__ 返回队列是否非空，
+        # 旧的 ``if self._quarantine_queue`` 在队列为空时恒为假，导致任务
+        # 永远无法进入隔离队列（隔离机制整体失效）。
+        if self._quarantine_queue is not None and not skip_quarantine:
             total_tasks = len(self._tasks)
             task_data = {
                 "input_file": str(task.input_file),
@@ -1090,9 +1108,13 @@ class TTSExecutor(BaseExecutor[Path, Any]):
                 "voice": task.voice,
                 "text_len": task.text_len,
             }
-            self._quarantine_queue.add_quarantine(
+            quarantined = self._quarantine_queue.add_quarantine(
                 task_id=task.id, task_data=task_data, failure_count=task.attempts, total_tasks=total_tasks
             )
+            # 成功进入隔离队列标记为 quarantined：检查点据此保留记录，
+            # 下次 resume 时按 pending 重新入队重试（而非永久失败）。
+            if quarantined:
+                task.status = "quarantined"
 
         if progress_handler:
             progress_handler.on_task_complete(task.id, False, error if not skip_quarantine else None)
@@ -1124,18 +1146,20 @@ class TTSExecutor(BaseExecutor[Path, Any]):
         total = len(self._tasks)
         completed = sum(1 for t in self._tasks.values() if t.status == "completed")
         failed = sum(1 for t in self._tasks.values() if t.status == "failed")
-        pending = total - completed - failed
+        quarantined = sum(1 for t in self._tasks.values() if t.status == "quarantined")
+        pending = total - completed - failed - quarantined
 
         stats: dict[str, Any] = {
             "total": total,
             "completed": completed,
             "failed": failed,
+            "quarantined": quarantined,
             "pending": pending,
             "total_retries": self.total_retries,
             "is_running": self._is_running,
         }
 
-        if self._quarantine_queue:
+        if self._quarantine_queue is not None:
             stats["quarantine"] = self._quarantine_queue.get_stats()
 
         return stats

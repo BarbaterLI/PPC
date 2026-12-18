@@ -1,6 +1,8 @@
 import asyncio
+import contextlib
 import logging
 import threading
+from typing import Any
 
 from flask import Blueprint, request
 
@@ -364,7 +366,10 @@ def start_node_service():
             from src.distributed.node_server import TTSNodeService
 
             data = request.get_json() or {}
-            host = data.get("host", "0.0.0.0")
+            # 默认只绑定回环地址：未配置 PPC_API_TOKEN 时绑定 0.0.0.0 会被
+            # ensure_safe_listen_binding 拒绝（避免暴露无鉴权服务）。需要对外
+            # 提供节点服务时显式传 host 并配置 PPC_API_TOKEN。
+            host = data.get("host", "127.0.0.1")
             port = data.get("port", 8080)
 
             mgr = get_default_manager()
@@ -377,7 +382,16 @@ def start_node_service():
             _node_service = service
             _node_service_loop = loop
 
+        start_result: dict[str, Any] = {}
         node_service_ready = threading.Event()
+
+        def _clear_service_globals() -> None:
+            global _node_service, _node_service_loop, _node_service_thread
+            with _node_service_lock:
+                if _node_service is service:
+                    _node_service = None
+                    _node_service_loop = None
+                    _node_service_thread = None
 
         # P2-12: 线程闭包必须持有**局部** loop/service 引用。旧实现直接读全局
         # ``_node_service_loop``，stop 先把它置 None，finally 的判空恒为假，
@@ -386,37 +400,58 @@ def start_node_service():
             asyncio.set_event_loop(loop)
             try:
                 loop.run_until_complete(service.start())
+                start_result["ok"] = True
                 node_service_ready.set()
                 loop.run_forever()
             except Exception as e:
-                logger.warning("Node service stopped: %s", e)
+                logger.warning("Node service failed: %s", e)
+                start_result["error"] = str(e)
                 node_service_ready.set()
+                # 启动中途失败（已绑定端口/已启动子单元）时回收已占用资源
+                if not loop.is_closed() and not loop.is_running():
+                    with contextlib.suppress(Exception):
+                        loop.run_until_complete(service.stop())
             finally:
                 if not loop.is_closed():
                     loop.close()
+                # 启动失败或运行期异常退出都恢复「未运行」状态，避免接口
+                # 仍显示 running、又因 _node_service 非空拒绝再次启动
+                _clear_service_globals()
 
         service_thread = threading.Thread(target=_run_service, daemon=True)
+        with _node_service_lock:
+            _node_service_thread = service_thread
         service_thread.start()
-        _node_service_thread = service_thread
 
-        node_service_ready.wait(timeout=10)
+        ready = node_service_ready.wait(timeout=10)
+        error = "启动超时（10 秒内未就绪）" if not ready else start_result.get("error")
+
+        if error:
+            if loop.is_running():
+                with contextlib.suppress(Exception):
+                    _submit_to_loop(service.stop(), loop, timeout=5)
+                with contextlib.suppress(Exception):
+                    loop.call_soon_threadsafe(loop.stop)
+            service_thread.join(timeout=10)
+            _clear_service_globals()
+            if not loop.is_closed():
+                with contextlib.suppress(Exception):
+                    loop.close()
+            logger.error("节点服务启动失败: %s", error)
+            return error_response(f"节点服务启动失败: {error}", code="NODE_SERVICE_START_ERROR", status_code=500)
 
         return success_response({"status": "started", "host": host, "port": port})
     except Exception as e:
         logger.exception("Failed to start node service")
         with _node_service_lock:
             failed_loop = _node_service_loop
-            failed_thread = _node_service_thread
             _node_service = None
             _node_service_loop = None
             _node_service_thread = None
-        # 线程未接管 loop 时在此关闭，避免启动失败路径再次泄漏事件循环。
-        if (
-            failed_loop is not None
-            and (failed_thread is None or not failed_thread.is_alive())
-            and not failed_loop.is_closed()
-        ):
-            failed_loop.close()
+        # 线程未接管时在此关闭 loop，避免启动异常路径泄漏事件循环。
+        if failed_loop is not None and not failed_loop.is_closed() and not failed_loop.is_running():
+            with contextlib.suppress(Exception):
+                failed_loop.close()
         return error_response(str(e), code="NODE_SERVICE_START_ERROR", status_code=500)
 
 

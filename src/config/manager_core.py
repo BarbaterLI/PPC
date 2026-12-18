@@ -46,14 +46,37 @@ class ConfigManager(ConfigStore):
     APP_NAME = "PPC_NEXT"
     logger = logging.getLogger(__name__)
 
-    def __init__(self, config_dir: Path | None = None):
+    def __init__(self, config_dir: Path | None = None, config_file: Path | None = None):
+        """构造配置管理器。
+
+        参数:
+            config_dir: 配置目录（其下的 ``config.yml`` 即主配置文件）。
+            config_file: 指向具体配置文件的路径；提供时目录取其父目录，
+                配置文件即该路径（CLI 的 ``-C/--config`` 语义）。
+
+        兼容：单独传 ``config_dir`` 但实际是 yml/yaml 文件路径时，按
+        ``config_file`` 处理，避免把已存在的文件当目录 ``mkdir`` 失败。
+        """
         self._is_frozen_mode: bool = self._is_frozen()
-        config_dir = config_dir or self._get_default_config_dir()
+        if config_file is not None:
+            config_path = Path(config_file).expanduser()
+            config_dir = config_path.parent
+        else:
+            config_dir = Path(config_dir).expanduser() if config_dir is not None else self._get_default_config_dir()
+            is_file_path = (
+                (config_dir.exists() and config_dir.is_file())
+                or config_dir.suffix.lower() in {".yml", ".yaml"}
+            )
+            if is_file_path:
+                config_path = config_dir
+                config_dir = config_path.parent
+            else:
+                config_path = config_dir / self.CONFIG_FILENAME
         config_dir.mkdir(parents=True, exist_ok=True)
 
         super().__init__(
             config_dir=config_dir,
-            config_path=config_dir / self.CONFIG_FILENAME,
+            config_path=config_path,
             ppc5_config_path=config_dir / "ppc5_config.ini",
         )
 

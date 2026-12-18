@@ -421,6 +421,13 @@ def _validate_config_value(key: str, value: Any, schema_map: dict | None = None)
 
 
 def _flatten_config(obj, prefix, items, category="core", schema_map: dict | None = None):
+    """把配置字典展开为前端配置项列表。
+
+    列表字段（如 ``tts.punctuations``、``distributed.nodes``）作为一个整体
+    只读项输出，**不再**展开为 ``key[0]`` 之类的下标项——旧实现会生成
+    ``tts.punctuations[0]`` 形式的键，提交后 ``ConfigAccessor.set`` 把它当
+    字面量键写入配置，真实数组不变且配置被污染。
+    """
     if isinstance(obj, dict):
         for key, value in obj.items():
             new_key = f"{prefix}.{key}" if prefix else key
@@ -429,42 +436,34 @@ def _flatten_config(obj, prefix, items, category="core", schema_map: dict | None
             if isinstance(value, dict):
                 _flatten_config(value, new_key, items, category=cat, schema_map=schema_map)
             else:
-                config_type = _infer_type(value)
-                meta = (schema_map or {}).get(new_key, {})
-                items.append(
-                    {
-                        "key": new_key,
-                        "value": str(value) if value is not None else "",
-                        "default_value": _schema_default(meta, value),
-                        "type": meta.get("type") or config_type,
-                        "category": cat,
-                        "description": meta.get("description", ""),
-                        "options": meta.get("options", []),
-                        "required": False,
-                        "editable": True,
-                    }
-                )
+                _append_config_leaf(new_key, value, cat, items, schema_map)
     elif isinstance(obj, list):
-        for i, value in enumerate(obj):
-            new_key = f"{prefix}[{i}]"
-            if isinstance(value, (dict, list)):
-                _flatten_config(value, new_key, items, category=category, schema_map=schema_map)
-            else:
-                config_type = _infer_type(value)
-                meta = (schema_map or {}).get(new_key, {})
-                items.append(
-                    {
-                        "key": new_key,
-                        "value": str(value) if value is not None else "",
-                        "default_value": _schema_default(meta, value),
-                        "type": config_type,
-                        "category": category,
-                        "description": meta.get("description", ""),
-                        "options": meta.get("options", []),
-                        "required": False,
-                        "editable": True,
-                    }
-                )
+        _append_config_leaf(prefix, obj, category, items, schema_map)
+
+
+def _append_config_leaf(key: str, value, category: str, items: list, schema_map: dict | None) -> None:
+    meta = (schema_map or {}).get(key, {})
+    is_array = isinstance(value, list)
+    if is_array:
+        # 列表整体只读展示（JSON 文本）；当前界面不支持结构化编辑数组字段
+        rendered = json.dumps(value, ensure_ascii=False)
+        config_type = "array"
+    else:
+        rendered = str(value) if value is not None else ""
+        config_type = meta.get("type") or _infer_type(value)
+    items.append(
+        {
+            "key": key,
+            "value": rendered,
+            "default_value": _schema_default(meta, rendered),
+            "type": config_type,
+            "category": category,
+            "description": meta.get("description", ""),
+            "options": meta.get("options", []),
+            "required": False,
+            "editable": not is_array,
+        }
+    )
 
 
 def _schema_default(meta: dict, value: Any) -> str:
