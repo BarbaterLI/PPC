@@ -55,7 +55,7 @@ pydub==0.25.1
 audioop-lts>=0.2.0; python_version >= "3.13"
 
 # Windows 命名管道 IPC 传输（不可用时回退到 socket 传输）
-pywin32>=305; sys_platform == "win32"
+pywin32>=312; sys_platform == "win32"
 
 # 响度标准化（不可用时回退到 RMS 标准化；会附带安装 numpy、soundfile）
 pyloudnorm>=0.1.0
