@@ -1,7 +1,7 @@
 name: release-python
 
 # Python 线发布：push tag v*（排除仓颉线 -cj 与补发 tag）触发，或手动
-# 构建：Nuitka --clang（LLVM 后端）standalone —— 与本地构建习惯一致
+# 构建：Nuitka --clang（LLVM 后端）standalone，打包清单与 scripts/build_exe.ps1 对齐
 # 产物：ppc-next-<tag>-linux-x64-nuitka.tar.gz + SHA256SUMS.txt + Sigstore 签名
 # 注意：本文件位于 main 分支（Python 原版代码所在分支）
 on:
@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '要发布的已有 tag（如 v12.0.2）'
+        description: '要发布的已有 tag（如 v13.0.1）'
         required: true
 
 permissions:
@@ -27,8 +27,8 @@ concurrency:
 
 jobs:
   nuitka-release:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
     steps:
       - name: 解析发布 tag
         id: meta
@@ -39,6 +39,7 @@ jobs:
             TAG="${GITHUB_REF#refs/tags/}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
           # 预发布判定：-pre / -rc / -beta / -alpha 后缀
           if [[ "$TAG" =~ -(pre|rc|beta|alpha) ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
@@ -50,42 +51,107 @@ jobs:
         with:
           ref: ${{ steps.meta.outputs.tag }}
 
+      - name: 校验 tag 与源码版本一致
+        run: |
+          SOURCE_VERSION="$(sed -n 's/^__version__ = "\([^"]*\)"/\1/p' src/version.py | head -1)"
+          if [[ -z "${SOURCE_VERSION}" ]]; then
+            echo "::error::无法从 src/version.py 解析 __version__"
+            exit 1
+          fi
+          if [[ "${SOURCE_VERSION}" != "${{ steps.meta.outputs.version }}" ]]; then
+            echo "::error::tag ${{ steps.meta.outputs.tag }} 与 src/version.py (${SOURCE_VERSION}) 不一致"
+            exit 1
+          fi
+          echo "发布版本: ${SOURCE_VERSION}"
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
           cache: pip
+          cache-dependency-path: requirements.txt
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            webui/WebUI-Vue/package-lock.json
+            webui/WebUI-Vue/WinUI-Web-Library/package-lock.json
 
       - name: 安装依赖与 Nuitka
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install nuitka ordered-set zstandard
+          # 与 build_exe.ps1 一致：ruamel.yaml 缺失时明确失败，否则配置注释会丢失
+          python -c "import ruamel.yaml"
 
-      - name: 安装 ccache（加速 clang 重复构建）
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ccache
+      - name: 安装构建工具（clang / ccache）
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache
+          if ! command -v clang >/dev/null 2>&1; then
+            sudo apt-get install -y -qq clang
+          fi
+          clang --version | head -1
+
+      - name: 构建 WebUI（WinUI-Web-Library → WebUI-Vue）
+        run: |
+          cd webui/WebUI-Vue/WinUI-Web-Library
+          npm ci
+          npm run build
+          cd ..
+          npm ci
+          npm run build
+          test -f dist/index.html
 
       - name: Nuitka 构建（LLVM/clang 后端，standalone）
         run: |
-          # 与本地习惯一致：--clang = Nuitka 的 LLVM 后端
-          # 首次运行如遇隐式依赖缺失，按报错补充 --include-package / --include-data-files
-          python -m nuitka \
-            --clang \
-            --standalone \
-            --assume-yes-for-downloads \
-            --include-package=src \
-            --include-data-files=*.ppcext.zip=. \
-            --include-data-files=config.yml=. \
-            --include-data-files=icon.ico=. \
-            --nofollow-import-to=tests \
-            --nofollow-import-to=scripts \
-            --output-dir=build \
-            ppc.py
+          # 打包清单与 scripts/build_exe.ps1 保持一致：
+          # - src 包数据（config_template.yml / help_commands.json）
+          # - ruamel.yaml（保留配置注释）+ 按实际安装探测 rich._unicode_data
+          # - 可选数据目录：WebUI dist / extensions / balcon / blb2txt
+          # - 不打包 *.ppcext.zip（与 extensions/ 重复，按 README 约定移除）
+          ARGS=(
+            --clang
+            --standalone
+            --assume-yes-for-downloads
+            --lto=yes
+            --output-dir=build
+            --output-filename=ppc
+            --include-package=src
+            --include-package-data=src
+            --include-package=ruamel.yaml
+            --nofollow-import-to=tests
+          )
+          if python -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('rich._unicode_data') else 1)"; then
+            ARGS+=(--include-package=rich._unicode_data)
+            echo "rich: 检测到 _unicode_data（13.x），已显式包含"
+          fi
+          for d in webui/WebUI-Vue/dist extensions balcon blb2txt; do
+            if [[ -d "$d" ]]; then
+              ARGS+=("--include-data-dir=$d=$d")
+            else
+              echo "::warning::跳过 $d：目录不存在"
+            fi
+          done
+          printf 'nuitka args:'
+          printf ' %q' "${ARGS[@]}"
+          echo
+          python -m nuitka "${ARGS[@]}" ppc.py
 
       - name: 冒烟测试
         run: |
-          ./build/ppc.dist/ppc --version
-          ./build/ppc.dist/ppc doctor || {
-            echo "::warning::doctor 存在需要网络/系统引擎的检查项，已在 Release notes 标注"; exit 0;
+          ./build/ppc.dist/ppc --version | tee /tmp/ppc-version.txt
+          grep -F "${{ steps.meta.outputs.version }}" /tmp/ppc-version.txt
+          test -f build/ppc.dist/webui/WebUI-Vue/dist/index.html
+          test -f build/ppc.dist/extensions/balcon/manifest.yml
+          test -f build/ppc.dist/extensions/blb2txt/manifest.yml
+          test -f build/ppc.dist/extensions/fanqie/manifest.yml
+          test -f build/ppc.dist/balcon/balcon.exe
+          test -f build/ppc.dist/blb2txt/blb2txt.exe
+          ./build/ppc.dist/ppc doctor --no-network || {
+            echo "::warning::doctor --no-network 存在依赖运行环境的检查项，已在 Release notes 标注";
           }
 
       - name: 打包
@@ -93,40 +159,63 @@ jobs:
           TAG="${{ steps.meta.outputs.tag }}"
           NAME="ppc-next-${TAG}-linux-x64-nuitka"
           mv build/ppc.dist "${NAME}"
-          # 扩展包随附（若构建目录中未包含）
-          cp balcon.ppcext.zip blb2txt.ppcext.zip fanqie.ppcext.zip "${NAME}/" 2>/dev/null || true
           tar -czf "${NAME}.tar.gz" "${NAME}"
           sha256sum "${NAME}.tar.gz" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: 生成发布说明
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          TAG="${{ steps.meta.outputs.tag }}"
-          cat > RELEASE_NOTES.md << EOF
-          # PPC Python 版 ${TAG}
+          python - <<'PY'
+          import os
+          import pathlib
+          import re
 
-          - Nuitka --clang（LLVM 后端）standalone 构建，Ubuntu x64
-          - 运行：解压后 \`./ppc --version\`；系统需 glibc >= 2.35
-          - 音频可选组：\`pip install -e ".[audio]"\`（混格式解码合并）
+          tag = os.environ["TAG"]
+          version = os.environ["VERSION"]
+          changelog = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          match = re.search(
+              rf"^## \[{re.escape(version)}\] - .*?$(.*?)(?=^## \[|\Z)",
+              changelog,
+              re.MULTILINE | re.DOTALL,
+          )
+          changes = match.group(1).strip() if match else "详见 CHANGELOG.md。"
+
+          notes = f"""# PPC Python 版 {tag}
+
+          - Nuitka --clang（LLVM 后端）standalone 构建，Ubuntu 22.04 x64（glibc >= 2.35）
+          - 内置 WebUI 静态资源、`extensions/`、`balcon/`、`blb2txt/`
+          - 运行：解压后 `./ppc --version`；首次运行按内置模板生成 `config.yml`
+          - 音频可选组：`pip install -e ".[audio]"`（混格式解码合并）
           - doctor 中 EdgeTTS / 系统语音引擎检查项依赖运行环境，离线环境属预期告警
-          - 完整性：\`sha256sum -c SHA256SUMS.txt\`
-          - 签名验证（Sigstore keyless）：
-            \`\`\`
-            cosign verify-blob --bundle ppc-next-*.tar.gz.bundle \\
+          - 完整性：`sha256sum -c SHA256SUMS.txt`
+          - 签名验证（Sigstore keyless，`.sigstore.json` bundle）：
+            ```
+            cosign verify-blob --bundle ppc-next-*.tar.gz.sigstore.json \\
               --certificate-identity-regexp "^https://github.com/BarbaterLI/PPC/" \\
               --certificate-oidc-issuer https://token.actions.githubusercontent.com \\
               ppc-next-*.tar.gz
-            \`\`\`
-          EOF
+            ```
 
-      - name: Sigstore 签名（cosign keyless）
-        uses: sigstore/cosign-installer@v3
-      - name: 签名产物
-        env:
-          COSIGN_YES: 'true'
-        run: |
-          for f in ppc-next-*.tar.gz SHA256SUMS.txt; do
-            cosign sign-blob --yes --bundle "${f}.bundle" "${f}"
-          done
+          ## {tag} 更新内容
+
+          {changes}
+          """
+          pathlib.Path("RELEASE_NOTES.md").write_text(notes, encoding="utf-8")
+          PY
+
+      - name: Sigstore 签名（keyless，官方 gh-action-sigstore-python）
+        uses: sigstore/gh-action-sigstore-python@v3.5.0
+        with:
+          inputs: |
+            ppc-next-*.tar.gz
+            SHA256SUMS.txt
+          release-signing-artifacts: false
+          verify: true
+          verify-cert-identity: https://github.com/BarbaterLI/PPC/.github/workflows/release-python.yml@${{ github.ref }}
+          verify-oidc-issuer: https://token.actions.githubusercontent.com
 
       - name: 创建 Release 并上传附件
         uses: softprops/action-gh-release@v2
@@ -135,10 +224,11 @@ jobs:
           name: PPC Python ${{ steps.meta.outputs.tag }}
           prerelease: ${{ steps.meta.outputs.prerelease }}
           body_path: RELEASE_NOTES.md
+          fail_on_unmatched_files: true
           files: |
             ppc-next-*.tar.gz
+            ppc-next-*.tar.gz.sigstore.json
             SHA256SUMS.txt
-            ppc-next-*.tar.gz.bundle
-            SHA256SUMS.txt.bundle
+            SHA256SUMS.txt.sigstore.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
