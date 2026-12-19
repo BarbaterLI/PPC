@@ -40,7 +40,7 @@ ruamel.yaml>=0.18.0
 
 # 番茄小说下载器集成
 requests>=2.31.0
-packaging>=23.0
+packaging>=26.4
 
 # ============================================
 # 可选依赖 / Optional Dependencies
