@@ -21,7 +21,7 @@ import contextlib
 
 from ..core.exceptions import CLIError, ErrorCodes
 from .app_registration import (
-    is_ext_invocation,
+    ext_cli_mode,
     register_ext_app,
     register_extension_cli_apps,
 )
@@ -787,12 +787,18 @@ def run():
     """Run application."""
     _install_cli_error_hook()
 
-    # 仅在用户调用 ext 命令时加载扩展并注册 CLI 子命令
-    if is_ext_invocation(sys.argv[1:]):
+    # ext 命令按调用形态分级注册：内置子命令不加载扩展；--help 只做轻量 CLI
+    # 模块注册（不加载扩展框架/配置/运行时）；真正执行扩展子命令才完整加载。
+    args = sys.argv[1:]
+    ext_mode = ext_cli_mode(args)
+    if ext_mode == "lazy":
+        from .lazy_extension_cli import register_extension_cli_apps_lazy
+
+        register_extension_cli_apps_lazy(app)
+    elif ext_mode == "full":
         register_extension_cli_apps(app, get_extension_loader)
     # mvp-cleanup:``--help`` 一律由 Typer 渲染(标准简洁版);
     # ``--version / -V`` 走 Rich 面板。
-    args = sys.argv[1:]
     help_requested = any(a in ("-h", "--help") for a in args)
     has_subcommand = any(not a.startswith("-") for a in args)
     if not has_subcommand and not help_requested:

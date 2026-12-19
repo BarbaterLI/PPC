@@ -33,7 +33,15 @@ from .exceptions import (
 )
 from .typing import CommunicateState, TTSChunk
 
-_SSL_CTX = ssl.create_default_context(cafile=certifi.where())
+_SSL_CTX: ssl.SSLContext | None = None
+
+
+def _get_ssl_ctx() -> ssl.SSLContext:
+    """惰性创建 default SSL 上下文（首次真正建立 WS 连接时才加载 CA）。"""
+    global _SSL_CTX
+    if _SSL_CTX is None:
+        _SSL_CTX = ssl.create_default_context(cafile=certifi.where())
+    return _SSL_CTX
 
 # 服务不支持的字符范围（0-8, 11, 12, 14-31）一次性映射为空格。
 # 在模块级构建翻译表，避免每次调用重复构建；``str.translate`` 比逐字符
@@ -634,7 +642,7 @@ class Communicate:
             compress=15,
             proxy=self.proxy,
             headers=request_headers,
-            ssl=_SSL_CTX,
+            ssl=_get_ssl_ctx(),
         ) as websocket:
             await self._send_command_request(websocket)
 

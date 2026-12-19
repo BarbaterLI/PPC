@@ -12,7 +12,19 @@ from .constants import SEC_MS_GEC_VERSION, VOICE_HEADERS, VOICE_LIST
 from .drm import DEFAULT_DRM as _DRM
 from .typing import Voice, VoicesManagerFind, VoicesManagerVoice
 
-_SSL_CTX = ssl.create_default_context(cafile=certifi.where())
+_SSL_CTX: ssl.SSLContext | None = None
+
+
+def _get_ssl_ctx() -> ssl.SSLContext:
+    """惰性创建 default SSL 上下文。
+
+    旧实现在 import 期立即 ``create_default_context``（加载 certifi CA 包），
+    实测 Windows 上 ~1.5–1.9 s；而该上下文只在真正请求语音列表时才用到。
+    """
+    global _SSL_CTX
+    if _SSL_CTX is None:
+        _SSL_CTX = ssl.create_default_context(cafile=certifi.where())
+    return _SSL_CTX
 async def __list_voices(
     session: aiohttp.ClientSession, ssl_ctx: ssl.SSLContext, proxy: str | None
 ) -> list[Voice]:
@@ -70,13 +82,13 @@ async def list_voices(
     """
     async with aiohttp.ClientSession(connector=connector, trust_env=True) as session:
         try:
-            data = await __list_voices(session, _SSL_CTX, proxy)
+            data = await __list_voices(session, _get_ssl_ctx(), proxy)
         except aiohttp.ClientResponseError as e:
             if e.status != 403:
                 raise
 
             _DRM.handle_client_response_error(e)
-            data = await __list_voices(session, _SSL_CTX, proxy)
+            data = await __list_voices(session, _get_ssl_ctx(), proxy)
     return data
 
 
