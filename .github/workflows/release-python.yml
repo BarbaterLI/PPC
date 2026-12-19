@@ -112,11 +112,13 @@ jobs:
           # - ruamel.yaml（保留配置注释）+ 按实际安装探测 rich._unicode_data
           # - 可选数据目录：WebUI dist / extensions / balcon / blb2txt
           # - 不打包 *.ppcext.zip（与 extensions/ 重复，按 README 约定移除）
+          # CI 等价本地 -NoLto（不传 --lto=yes）：GitHub runner 上 LTO 会耗尽内存导致
+          # 作业在 1 小时左右被判失败且日志丢失；--jobs=2 进一步压低峰值内存。
           ARGS=(
             --clang
             --standalone
             --assume-yes-for-downloads
-            --lto=yes
+            --jobs=2
             --output-dir=build
             --output-filename=ppc
             --include-package=src
