@@ -59,6 +59,7 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $Entry       = Join-Path $ProjectRoot 'ppc.py'
 $Icon        = Join-Path $ProjectRoot 'icon.ico'
 $OutputDir   = Join-Path $ProjectRoot 'compiled_output'
+$Python      = if ($env:PYTHON) { $env:PYTHON } else { 'python' }
 
 function Get-ProjectVersion {
     $versionFile = Join-Path $ProjectRoot 'src\version.py'
@@ -69,10 +70,11 @@ function Get-ProjectVersion {
 }
 
 function ConvertTo-WindowsVersion([string]$Version) {
-    # Windows 版本资源要求四段数字：12.0.1 → 12.0.1.0
+    # Windows 版本资源要求四段数字：12.0.1 → 12.0.1.0，1.2 → 1.2.0.0
     # tag 风格（12.0.1-rc2-pre.1）的预发布标记在文件属性里没有位置，直接丢弃
-    if ($Version -match '^(\d+)\.(\d+)\.(\d+)') {
-        return "$($Matches[1]).$($Matches[2]).$($Matches[3]).0"
+    if ($Version -match '^(\d+)\.(\d+)(?:\.(\d+))?') {
+        $build = if ($Matches[3]) { $Matches[3] } else { '0' }
+        return "$($Matches[1]).$($Matches[2]).$build.0"
     }
     return '0.0.0.0'
 }
@@ -84,11 +86,20 @@ function Test-PythonModule([string]$Module) {
 
 # ---------------------------------------------------------------- 前置检查
 
-$Python = if ($env:PYTHON) { $env:PYTHON } else { 'python' }
-try { & $Python --version *> $null } catch { throw "找不到 Python（$Python）。可设置环境变量 PYTHON 指定解释器。" }
+try {
+    & $Python --version *> $null
+} catch {
+    throw "找不到 Python（$Python）。可设置环境变量 PYTHON 指定解释器。"
+}
+if ($LASTEXITCODE -ne 0) {
+    throw "Python 不可用（$Python，exit=$LASTEXITCODE）。可设置环境变量 PYTHON 指定解释器。"
+}
 
-$nuitkaVersion = & $Python -m nuitka --version 2>&1 | Select-Object -First 1
+# 完整捕获输出再取首行：管道接 Select-Object -First 1 会提前终止上游，
+# 在原生进程输出多行时可能打断进程并让 $LASTEXITCODE 失真。
+$nuitkaOutput = & $Python -m nuitka --version 2>&1
 if ($LASTEXITCODE -ne 0) { throw '未安装 Nuitka：pip install nuitka' }
+$nuitkaVersion = ($nuitkaOutput | Select-Object -First 1)
 
 if (-not (Test-Path $Entry)) { throw "找不到入口 $Entry" }
 if (-not (Test-Path $Icon)) { Write-Warning "缺少 icon.ico，将不带图标编译（不影响运行）" }
@@ -110,6 +121,7 @@ $jobCount   = if ($Jobs -gt 0) { $Jobs } else { [Environment]::ProcessorCount }
 Write-Host "版本: $version  ->  Windows 版本资源 $winVersion"
 Write-Host "Nuitka: $nuitkaVersion"
 Write-Host "并发: $jobCount"
+if ($Minimal) { Write-Host '引擎: 已裁剪（balcon/blb2txt 不打包）' }
 
 # ---------------------------------------------------------------- 清理
 
@@ -143,9 +155,13 @@ $argList.Add('--assume-yes-for-downloads')
 if ($OneFile) { $argList.Add('--onefile') }
 $argList.Add("--jobs=$jobCount")
 $argList.Add('--include-package-data=src')
+# ruamel.yaml 缺失时 Nuitka 会以不直观的 FATAL 失败，这里提前给出明确提示
+if (-not (Test-PythonModule 'ruamel.yaml')) {
+    throw '未安装 ruamel.yaml：pip install ruamel.yaml（打包需包含它，否则配置注释会丢失）'
+}
 $argList.Add('--include-package=ruamel.yaml')
-# 测试与脚本不该进产物
-$argList.Add('--nofollow-import-to=tests,scripts,compiled_output')
+# 测试不该进产物（scripts / compiled_output 不是可导入包，静态分析不会跟随）
+$argList.Add('--nofollow-import-to=tests')
 $argList.Add('--windows-console-mode=force')
 
 # rich 13.x 把字符宽度表拆成 unicode<ver>.py 再拼名字动态导入，静态分析看不到；
@@ -178,8 +194,9 @@ if ($hasClang) { $argList.Add('--clang') }
 $argList.Add($Entry)
 
 $printable = ($argList | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
+$pythonDisplay = if ($Python -match '\s') { '"' + $Python + '"' } else { $Python }
 Write-Host ''
-Write-Host "$Python $printable"
+Write-Host "$pythonDisplay $printable"
 Write-Host ''
 
 if ($DryRun) { Write-Host ''; Write-Host '(-DryRun：未编译)'; return }
@@ -188,14 +205,17 @@ if ($DryRun) { Write-Host ''; Write-Host '(-DryRun：未编译)'; return }
 
 Push-Location $ProjectRoot
 try {
-    & $Python @argList
+    $nuitkaArgs = $argList.ToArray()
+    & $Python @nuitkaArgs
     $exitCode = $LASTEXITCODE
 } finally {
     Pop-Location
 }
 
 if ($exitCode -ne 0) {
-    Write-Error "编译失败（exit=$exitCode）"
+    # 不能 Write-Error：$ErrorActionPreference='Stop' 下会立即终止脚本并以 1 退出，
+    # 丢失 Nuitka 的真实退出码；直接写 stderr 再 exit 保留失败分类信息。
+    [Console]::Error.WriteLine("编译失败（exit=$exitCode）")
     exit $exitCode
 }
 
@@ -205,9 +225,16 @@ Write-Host "产物: $target"
 if (Test-Path $target -PathType Container) {
     $sizeMB = [math]::Round(((Get-ChildItem $target -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 1)
     Write-Host "大小: $sizeMB MB"
+} elseif (Test-Path $target -PathType Leaf) {
+    $sizeMB = [math]::Round(((Get-Item -LiteralPath $target).Length / 1MB), 1)
+    Write-Host "大小: $sizeMB MB"
+} else {
+    Write-Warning "未找到产物 $target"
 }
+# OneFile 时产物是文件，cd 应进入输出目录而不是 exe 本身
+$cdTarget = if ($OneFile) { $OutputDir } else { $target }
 Write-Host ''
 Write-Host '自检：'
-Write-Host "  cd $target"
+Write-Host "  cd $cdTarget"
 Write-Host '  .\ppc.exe --version'
 Write-Host '  .\ppc.exe doctor --no-network'
