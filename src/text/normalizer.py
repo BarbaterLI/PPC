@@ -43,6 +43,9 @@ _UNIT_PATTERN = re.compile(
 )
 _URL_PATTERN = re.compile(r"https?://[^\s]+", re.IGNORECASE)
 _EMAIL_PATTERN = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
+_HAS_DIGIT_RE = re.compile(r"\d")
+# 行首/行尾空白（不含换行）：trim 快速判断是否整篇都无需 strip
+_LINE_EDGE_WS_RE = re.compile(r"(?m)^[^\S\n]|[^\S\n]$")
 
 # 英文缩写
 _EN_ABBREVIATIONS = {
@@ -239,6 +242,11 @@ class NumberRule:
     """数字规则: 将阿拉伯数字转写为中文读法 (支持整数/小数/负数)。"""
 
     name: str = "number"
+    gate_key: str = "digit"
+
+    def can_apply(self, text: str) -> bool:
+        """快速门控：无阿拉伯数字时不可能命中。"""
+        return _HAS_DIGIT_RE.search(text) is not None
 
     def apply(self, text: str) -> tuple[str, dict[str, Any]]:
         if not text:
@@ -268,6 +276,11 @@ class DateRule:
     """日期规则: 标准化 ``YYYY-MM-DD`` / ``YYYY年MM月DD日`` 等格式。"""
 
     name: str = "date"
+    gate_key: str = "digit"
+
+    def can_apply(self, text: str) -> bool:
+        """快速门控：日期格式必须含数字。"""
+        return _HAS_DIGIT_RE.search(text) is not None
 
     def apply(self, text: str) -> tuple[str, dict[str, Any]]:
         if not text:
@@ -300,6 +313,11 @@ class UnitRule:
     """单位规则: 将数字+单位 (kg, cm, 元, 块, etc.) 拆分。"""
 
     name: str = "unit"
+    gate_key: str = "digit"
+
+    def can_apply(self, text: str) -> bool:
+        """快速门控：单位格式必须含数字。"""
+        return _HAS_DIGIT_RE.search(text) is not None
 
     def apply(self, text: str) -> tuple[str, dict[str, Any]]:
         if not text:
@@ -337,6 +355,11 @@ class EnglishAbbrevRule:
     """英文缩写规则: Mr. / Dr. / etc. 展开。"""
 
     name: str = "english_abbrev"
+    gate_key: str = "dot"
+
+    def can_apply(self, text: str) -> bool:
+        """快速门控：内置英文缩写均以 ``.`` 结尾。"""
+        return "." in text
 
     def apply(self, text: str) -> tuple[str, dict[str, Any]]:
         if not text:
@@ -360,6 +383,11 @@ class SpecialSymbolRule:
     """特殊符号规则: 邮箱/URL/序数词 (1st, 2nd) 标准化。"""
 
     name: str = "special_symbol"
+    gate_key: str = "special_symbol"
+
+    def can_apply(self, text: str) -> bool:
+        """快速门控：URL 需 ``:``、邮箱需 ``@``、序数词需数字。"""
+        return "@" in text or ":" in text or _HAS_DIGIT_RE.search(text) is not None
 
     def apply(self, text: str) -> tuple[str, dict[str, Any]]:
         if not text:
@@ -467,6 +495,41 @@ class RuleChain:
             current = new_text
         return RuleChainResult(text=current, records=records)
 
+    def apply_text(self, text: str) -> str:
+        """只返回最终文本的轻量路径（不构造 records，供 TTS 热路径）。
+
+        与 :meth:`apply` 的文本结果逐字节一致：
+        * 规则若实现可选的 ``can_apply(text)`` 门控且返回 False 时跳过
+          （不可能命中的规则不再做全量正则扫描）；
+        * 不保存每条规则的 metadata / ``RuleApplicationRecord`` 列表。
+        需要 rollback 语义时仍应调用 :meth:`apply`。
+        """
+        current = text
+        gate_cache: dict[tuple[int, str], bool] = {}
+        for rule in self._rules:
+            can_apply = getattr(rule, "can_apply", None)
+            if can_apply is not None:
+                gate_key = getattr(rule, "gate_key", None)
+                cache_key = (id(current), gate_key) if gate_key is not None else None
+                if cache_key is not None and cache_key in gate_cache:
+                    allowed = gate_cache[cache_key]
+                else:
+                    try:
+                        allowed = bool(can_apply(current))
+                    except Exception:  # noqa: BLE001 - 门控异常按可应用处理
+                        allowed = True
+                    if cache_key is not None:
+                        gate_cache[cache_key] = allowed
+                if not allowed:
+                    continue
+            try:
+                new_text, _metadata = rule.apply(current)
+            except Exception as e:  # noqa: BLE001
+                logger.debug(f"规则 {rule.name} 应用失败: {e}")
+                continue
+            current = new_text
+        return current
+
     def __iter__(self):
         return iter(self._rules)
 
@@ -487,6 +550,35 @@ class TextNormalizationConfig:
     enable_empty_line_normalization: bool = True
     enable_ssml_xml_cleaning: bool = False
     max_consecutive_empty_lines: int = 2
+
+
+_FULLWIDTH_TO_HALFWIDTH: dict[str, str] = {
+    "\uff0c": ",",
+    "\u3002": ".",
+    "\uff01": "!",
+    "\uff1f": "?",
+    "\uff1b": ";",
+    "\uff1a": ":",
+    "\uff08": "(",
+    "\uff09": ")",
+    "\u3010": "[",
+    "\u3011": "]",
+    "\u300c": "\u201c",
+    "\u300d": "\u201d",
+    "\u300e": "\u2018",
+    "\u300f": "\u2019",
+    "\u3001": ",",
+    "\u2026": "...",
+    "\u2014": "\u2014",
+    "\u3008": "<",
+    "\u3009": ">",
+    "\u3000": " ",
+}
+# 仅匹配映射表键的全角标点：str.translate(dict) 会逐码位做 Python 级
+# 字典查找（1.75M 字实测 0.44 s）；改成单次 C 层正则扫描 + 命中回调。
+_FULLWIDTH_PUNCT_RE = re.compile(
+    "[" + "".join(re.escape(ch) for ch in _FULLWIDTH_TO_HALFWIDTH) + "]"
+)
 
 
 class TextNormalizer:
@@ -515,38 +607,22 @@ class TextNormalizer:
         self.max_consecutive_empty_lines = config.max_consecutive_empty_lines
         self._rule_chain: RuleChain = kwargs.get("rule_chain") or RuleChain()
 
-    _FULL_WIDTH_TO_HALF_WIDTH = str.maketrans(
-        {
-            "\uff0c": ",",
-            "\u3002": ".",
-            "\uff01": "!",
-            "\uff1f": "?",
-            "\uff1b": ";",
-            "\uff1a": ":",
-            "\uff08": "(",
-            "\uff09": ")",
-            "\u3010": "[",
-            "\u3011": "]",
-            "\u300c": "\u201c",
-            "\u300d": "\u201d",
-            "\u300e": "\u2018",
-            "\u300f": "\u2019",
-            "\u3001": ",",
-            "\u2026": "...",
-            "\u2014": "\u2014",
-            "\u3008": "<",
-            "\u3009": ">",
-            "\u3000": " ",
-        }
-    )
+    _FULL_WIDTH_TO_HALF_WIDTH = _FULLWIDTH_TO_HALFWIDTH
 
     # ------------------------------------------------------------------
     # 主入口
     # ------------------------------------------------------------------
 
     def normalize(self, text: str) -> str:
-        """向后兼容: 仅返回字符串。"""
-        return self.apply(text).text
+        """向后兼容: 仅返回字符串。
+
+        热路径快速版：与 ``apply(text).text`` 结果一致，但不构造 rollback
+        快照/规则 records，并按字符特征跳过不可能命中的内置变换与规则。
+        """
+        if not text:
+            return text
+        result = self._apply_builtin_transforms(text)
+        return self._rule_chain.apply_text(result)
 
     def apply(self, text: str) -> RuleChainResult:
         """应用所有启用的变换，返回带 records 的结果。
@@ -556,26 +632,7 @@ class TextNormalizer:
         """
         if not text:
             return RuleChainResult(text=text, records=[])
-        result = text
-
-        if self.enable_ssml_xml_cleaning:
-            result = self.clean_ssml_xml(result)
-
-        if self.enable_linebreak_normalization:
-            result = self.normalize_linebreaks(result)
-
-        if self.enable_punctuation_normalization:
-            result = self.normalize_punctuations(result)
-
-        if self.enable_whitespace_normalization:
-            result = self.normalize_whitespace(result)
-
-        if self.enable_trim_whitespace:
-            result = self.trim_whitespace(result)
-
-        if self.enable_empty_line_normalization:
-            result = self.normalize_empty_lines(result)
-
+        result = self._apply_builtin_transforms(text)
         # 应用规则链
         chain_result = self._rule_chain.apply(result)
         # 将内置 records 合并进去以便 rollback
@@ -587,6 +644,79 @@ class TextNormalizer:
             ),
         )
         return chain_result
+
+    def _apply_builtin_transforms(self, text: str) -> str:
+        """按固定顺序执行内置文本规范化，返回变换后的文本。"""
+        result = text
+        if self.enable_ssml_xml_cleaning:
+            result = self.clean_ssml_xml(result)
+
+        if self.enable_linebreak_normalization and "\r" in result:
+            result = self.normalize_linebreaks(result)
+
+        if self.enable_punctuation_normalization:
+            result = self.normalize_punctuations(result)
+
+        # 空白正则 ``[ \t]+`` 只在存在 tab 或连续空格时才会改变文本
+        if self.enable_whitespace_normalization and ("\t" in result or "  " in result):
+            result = self.normalize_whitespace(result)
+
+        if self.enable_trim_whitespace or self.enable_empty_line_normalization:
+            result = self._trim_and_collapse_lines(result)
+        return result
+
+    def _trim_and_collapse_lines(self, text: str) -> str:
+        """融合 trim_whitespace 与 normalize_empty_lines，单次分行完成。
+
+        与依次调用 :meth:`trim_whitespace` + :meth:`normalize_empty_lines`
+        结果逐字节一致；无行边界空白且无超限空行时直接返回原文，省去
+        重建字符串。
+        """
+        do_trim = self.enable_trim_whitespace
+        do_empty = self.enable_empty_line_normalization
+        if not do_trim and not do_empty:
+            return text
+
+        need_trim = do_trim and _LINE_EDGE_WS_RE.search(text) is not None
+        if not need_trim and not do_empty:
+            return text
+
+        max_empty = self.max_consecutive_empty_lines
+        if not need_trim and do_empty and "\n" in text:
+            # 空行折叠只有在首/尾空行或连续空行超过上限时才会改变文本：
+            # 内部 k 个连续换行 = k-1 个空行，超限需 >= max_empty + 2 个换行。
+            worst_run = "\n" * (max_empty + 2)
+            if (
+                not text.startswith("\n")
+                and not text.endswith("\n")
+                and worst_run not in text
+            ):
+                return text
+
+        lines = text.split("\n")
+        out: list[str] = []
+        empty_count = 0
+        changed = False
+        for line in lines:
+            if need_trim:
+                stripped = line.strip()
+                if stripped != line:
+                    changed = True
+                line = stripped
+            if do_empty:
+                if line:
+                    empty_count = 0
+                    out.append(line)
+                elif empty_count < max_empty:
+                    empty_count += 1
+                    out.append(line)
+                else:
+                    changed = True
+            else:
+                out.append(line)
+        if not changed:
+            return text
+        return "\n".join(out)
 
     def rollback(self, result: RuleChainResult) -> str:
         """回滚 :meth:`apply` 的结果（含内置变换，完全还原为原始输入）。"""
@@ -603,7 +733,8 @@ class TextNormalizer:
 
     def normalize_punctuations(self, text: str) -> str:
         """Convert full-width punctuation marks to half-width equivalents."""
-        return text.translate(self._FULL_WIDTH_TO_HALF_WIDTH)
+        table = self._FULL_WIDTH_TO_HALF_WIDTH
+        return _FULLWIDTH_PUNCT_RE.sub(lambda m: table[m.group(0)], text)
 
     @staticmethod
     def normalize_whitespace(text: str) -> str:

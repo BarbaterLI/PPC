@@ -34,7 +34,11 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[3]
 
 
 def bench_startup(iterations: int = 5) -> dict[str, Any]:
-    """测量 ``ppc --version`` 热启动墙钟 + import 预算（-X importtime 解析）。"""
+    """测量 ``ppc --version`` 热启动墙钟 + import 预算（-X importtime 解析）。
+
+    另测真实命令（``--help`` / 子命令帮助）启动墙钟：``--version`` 走
+    ppc.py 的快速逃生路径（不导入 Typer/输出栈），不能代表真实命令首屏延迟。
+    """
     cmds = [sys.executable, "ppc.py", "--version"]
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
 
@@ -46,6 +50,28 @@ def bench_startup(iterations: int = 5) -> dict[str, Any]:
         t0 = time.perf_counter()
         subprocess.run(cmds, cwd=str(_PROJECT_ROOT), env=env, capture_output=True, check=False)
         times_ms.append((time.perf_counter() - t0) * 1000.0)
+
+    # 真实命令启动（导入 Typer/输出/子命令等完整链）
+    real_commands = {
+        "help": ["ppc.py", "--help"],
+        "split_help": ["ppc.py", "split", "--help"],
+        "config_get": ["ppc.py", "config", "get", "--key", "tts.voice"],
+    }
+    real_results: dict[str, Any] = {}
+    for label, cmd_args in real_commands.items():
+        cmd = [sys.executable, *cmd_args]
+        subprocess.run(cmd, cwd=str(_PROJECT_ROOT), env=env, capture_output=True, check=False)
+        samples: list[float] = []
+        for _ in range(max(1, iterations)):
+            t0 = time.perf_counter()
+            subprocess.run(cmd, cwd=str(_PROJECT_ROOT), env=env, capture_output=True, check=False)
+            samples.append((time.perf_counter() - t0) * 1000.0)
+        sorted_samples = sorted(samples)
+        real_results[label] = {
+            "wall_ms_p50": round(sorted_samples[len(sorted_samples) // 2], 1),
+            "wall_ms_min": round(sorted_samples[0], 1),
+            "wall_ms_max": round(sorted_samples[-1], 1),
+        }
 
     proc = subprocess.run(
         [sys.executable, "-X", "importtime", "ppc.py", "--version"],
@@ -81,6 +107,7 @@ def bench_startup(iterations: int = 5) -> dict[str, Any]:
         "modules_imported": module_count,
         "import_self_ms": round(total_self_ms, 1),
         "top_self_imports_us": [{"module": n, "self_us": s} for s, n in top],
+        "real_commands": real_results,
     }
 
 
@@ -178,7 +205,14 @@ def bench_merge(segments: int = 60, silence_ms: int = 100) -> dict[str, Any]:
         wall = time.perf_counter() - t0
         rss1 = _rss_mb()
 
-        expected = segments * 1.0 + (segments - 1) * silence_ms / 1000.0
+        # 期望时长按实测段长计算：ffmpeg 编码的 1s 段实际 ~1.056s（LAME padding），
+        # 直接按 segments*1.0 估算会得出 ~5% 的假"时长偏差"（65.9 vs 70.69）。
+        actual_seg_s = _probe_duration(segs[0]) if segs else None
+        expected = (
+            segments * (actual_seg_s if actual_seg_s is not None else 1.0)
+            + (segments - 1) * silence_ms / 1000.0
+        )
+        result["segment_duration_probe_s"] = round(actual_seg_s, 3) if actual_seg_s is not None else None
         result["pydub"] = {
             "success": mr.success,
             "wall_ms": round(wall * 1000, 1),
@@ -300,6 +334,11 @@ def bench_io(files: int = 12, chars_per_file: int = 8000) -> dict[str, Any]:
             return orig_split(self, text, max_len)
 
         async def stub_synth(self: Any, text: str, output_path: Path, **kw: Any) -> ExecutionResult:
+            # 仅替换网络合成；保留真实分段/规范化路径，否则 split 计数恒为 0
+            # （基准盲区：看起来"分段零开销"，实际长文本仍会走 segmenter）。
+            max_len = getattr(getattr(self, "tts_config", None), "max_segment_length", 0) or 0
+            if max_len and len(text) > max_len:
+                self._text_segmenter.split(text, max_len)
             output_path.parent.mkdir(parents=True, exist_ok=True)
             output_path.write_bytes(b"ID3\x03\x00\x00\x00\x00\x00\x00")  # 占位音频
             return ExecutionResult.ok(output_path)
@@ -416,6 +455,11 @@ def _render_report(results: dict[str, Any]) -> None:
             f"(min={st['wall_ms_min']} max={st['wall_ms_max']}) "
             f"imports={st['modules_imported']} import_self={st['import_self_ms']}ms"
         )
+        for label, r in (st.get("real_commands") or {}).items():
+            _c.print(
+                f"    real {label}: p50={r.get('wall_ms_p50')}ms "
+                f"(min={r.get('wall_ms_min')} max={r.get('wall_ms_max')})"
+            )
     mg = results.get("merge")
     if mg:
         if mg.get("skipped"):

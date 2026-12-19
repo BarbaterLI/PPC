@@ -260,11 +260,16 @@ class SegmentMerger:
                         error_code=error_code,
                     )
 
+            # 合并/清理缓存目录前先关闭 journal 追加句柄：Windows 上打开中的
+            # 文件无法被 unlink/rmtree（WinError 32）。
+            journal.close()
             return await self._engine._finalize_merged_audio(output_path, cache_dir, temp_files, start_time)
 
         except Exception as e:
             logger.error("分段合成异常: %s", e)
             return ExecutionResult.fail(error=str(e), error_code=ErrorCodes.TTS_SEGMENTATION_FAILED.value)
+        finally:
+            journal.close()
         # 失败/异常时不删 cache_dir，保留供下次重试复用
 
 
@@ -545,6 +550,11 @@ class TTSEngine(BaseEngine[str, Path]):
 
     async def cleanup(self) -> None:
         """清理引擎资源"""
+        if self._cache is not None:
+            try:
+                self._cache.flush()
+            except Exception as exc:  # noqa: BLE001 - 收尾落盘失败不应阻断清理
+                logger.debug("刷新磁盘缓存元数据失败: %s", exc)
         await super().cleanup()
         await self._client_wrapper.cleanup()
         logger.info("TTS引擎已清理")
@@ -634,6 +644,9 @@ class TTSEngine(BaseEngine[str, Path]):
         """
         _skip_circuit_gate = bool(_private.get("_skip_circuit_gate", False))
         _semaphore_acquired = bool(_private.get("_semaphore_acquired", False))
+        # 段级临时文件用完即随缓存目录删除：跳过写入 L2 缓存（条目会悬空），
+        # 但仍保留查表命中（重复文本可复用缓存音频，复制到临时文件）。
+        _skip_cache_store = bool(_private.get("_skip_cache_store", False))
         # 需要 boundary 元数据（字幕/合并切分）时必须真正走一次网络合成：
         # 缓存命中只复制音频、不产生 WordBoundary/SentenceBoundary，
         # 会让时间轴为空、字幕与切分失效。
@@ -804,7 +817,8 @@ class TTSEngine(BaseEngine[str, Path]):
                     )
                 else:
                     store_key = cache_key
-                self._store_cache(store_key, output_path)
+                if not _skip_cache_store:
+                    self._store_cache(store_key, output_path)
 
                 metrics = ExecutionMetrics(
                     duration=actual_time,
@@ -942,6 +956,7 @@ class TTSEngine(BaseEngine[str, Path]):
         output_path: Path,
         disable_timeout: bool = False,
         progress_handler: Any | None = None,
+        segments: list[str] | None = None,
     ) -> ExecutionResult[Path]:
         """分段合成语音
 
@@ -961,10 +976,10 @@ class TTSEngine(BaseEngine[str, Path]):
                     text, output_path, start_time, disable_timeout, progress_handler
                 )
 
-            if len(text) <= self.tts_config.max_segment_length:
-                return await self.synthesize(text, output_path, disable_timeout=disable_timeout)
-
-            segments = self._text_segmenter.split(text, self.tts_config.max_segment_length)
+            if segments is None:
+                if len(text) <= self.tts_config.max_segment_length:
+                    return await self.synthesize(text, output_path, disable_timeout=disable_timeout)
+                segments = self._text_segmenter.split(text, self.tts_config.max_segment_length)
             if not segments:
                 return ExecutionResult.fail(error="文本分段失败", error_code=ErrorCodes.TTS_SEGMENTATION_FAILED.value)
 
@@ -1383,16 +1398,19 @@ class TTSEngine(BaseEngine[str, Path]):
                     raise first_error
         except Exception as e:  # noqa: BLE001
             logger.error(f"合并截断合成失败: {e}")
+            journal.close()
             return ExecutionResult.fail(error=str(e), error_code=ErrorCodes.TTS_SEGMENTATION_FAILED.value)
 
         temp_files = [piece_paths[i] for i in sorted(piece_paths)]
         if len(temp_files) != plan.segment_count:
             missing = plan.segment_count - len(temp_files)
+            journal.close()
             return ExecutionResult.fail(
                 error=f"有 {missing} 个片段未产出音频",
                 error_code=ErrorCodes.TTS_SEGMENTATION_FAILED.value,
             )
 
+        journal.close()
         result = await self._finalize_merged_audio(
             output_path, cache_dir, temp_files, start_time
         )
@@ -1404,6 +1422,7 @@ class TTSEngine(BaseEngine[str, Path]):
             )
         if result.success and progress_handler is not None:
             logger.info("合并截断完成: %d 段 / %d 请求", plan.segment_count, plan.request_count)
+        journal.close()
         return result
 
     def _write_chapter_srt(
@@ -1538,7 +1557,7 @@ class TTSEngine(BaseEngine[str, Path]):
         async with self._api_semaphore:
             # boundary_sink 仅在需要字幕/切分时传入；默认不传以保持
             # 与既有假客户端（显式签名）的兼容性。
-            extra: dict[str, Any] = {}
+            extra: dict[str, Any] = {"_skip_cache_store": True}
             if boundary_sink is not None:
                 extra["_boundary_sink"] = boundary_sink
                 extra["_no_cache"] = True

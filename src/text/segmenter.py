@@ -38,6 +38,24 @@ _CONTROL_CHARS = re.compile(
 # OOV 字符判定：非中日韩英欧字符 + 非中文标点 + 非白名单
 _NON_PRINTABLE = re.compile(r"[\u0000-\u001F\u007F-\u009F]")
 
+# ``sanitize`` 快速路径：绝不会被控制字符/OOV 过滤命中的字符集合。
+# 覆盖常见 CJK 汉字/假名/韩文、ASCII 可打印 + \t\n\r、常用中文标点。
+# 其余字符（含控制符、格式符、未分配码位）仍走原逐字符判定，语义逐字节一致。
+# 不变式由 tests/unit/text/test_segmenter_sanitize_fast.py 对区间逐字符验证。
+_SAFE_SANITIZE_CHARS = (
+    r"\t\n\r\x20-\x7e"
+    r"\u2000-\u200a"
+    r"\u2010-\u2027"
+    r"\u3000-\u303f"
+    r"\u3040-\u30ff"
+    r"\u3400-\u4dbf"
+    r"\u4e00-\u9fff"
+    r"\uac00-\ud7af"
+    r"\uf900-\ufaff"
+    r"\uff01-\uff60"
+)
+_UNSAFE_SANITIZE_RE = re.compile(f"[^{_SAFE_SANITIZE_CHARS}]")
+
 
 # 默认白名单字符 (数学符号、表情占位、emoji 等)
 DEFAULT_WHITELIST_CHARS: set[str] = set(
@@ -444,24 +462,31 @@ class TextSegmenter:
         * 控制字符: 移除 (默认) 或替换为占位符
         * OOV 字符: 移除或替换为占位符
         * 白名单字符: 始终保留
+
+        快速路径：正则（C 层）先定位所有可能被过滤的非安全字符；常见中文
+        网文全部命中安全集合时直接原样返回，不再逐字符走 Python 回调。
+        存在异常字符时只处理这些字符，安全片段原样拼接，结果与逐字符版一致。
         """
         if not text:
             return text
+        if _UNSAFE_SANITIZE_RE.search(text) is None:
+            return text
+
         out_chars: list[str] = []
-        for ch in text:
+        last = 0
+        for match in _UNSAFE_SANITIZE_RE.finditer(text):
+            out_chars.append(text[last : match.start()])
+            ch = match.group(0)
             if self._is_control_char(ch):
-                if self._strip_control:
-                    continue
-                if self._control_placeholder:
+                if not self._strip_control and self._control_placeholder:
                     out_chars.append(self._control_placeholder)
-                continue
-            if self._is_oov_char(ch):
-                if self._strip_oov:
-                    continue
-                if self._oov_placeholder:
+            elif self._is_oov_char(ch):
+                if not self._strip_oov and self._oov_placeholder:
                     out_chars.append(self._oov_placeholder)
-                continue
-            out_chars.append(ch)
+            else:
+                out_chars.append(ch)
+            last = match.end()
+        out_chars.append(text[last:])
         return "".join(out_chars)
 
     # ------------------------------------------------------------------

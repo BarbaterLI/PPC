@@ -101,12 +101,13 @@ def batch_update_config():
 
         mgr = get_default_manager()
         schema_map = _get_schema_map()
-        updated_keys = []
+        updated_keys: list[str] = []
         failed = []
+        valid_updates: dict[str, Any] = {}
 
         for item in data:
             if not isinstance(item, dict) or "key" not in item or "value" not in item:
-                failed.append({"key": item.get("key", ""), "error": "Missing 'key' or 'value'"})
+                failed.append({"key": item.get("key", "") if isinstance(item, dict) else "", "error": "Missing 'key' or 'value'"})
                 continue
             key = item["key"]
             value = item["value"]
@@ -114,14 +115,17 @@ def batch_update_config():
             if validation_error:
                 failed.append({"key": key, "error": validation_error})
                 continue
-            try:
-                success = mgr.set(key, value)
-                if success:
-                    updated_keys.append(key)
-                else:
-                    failed.append({"key": key, "error": f"Failed to update config key '{key}'"})
-            except ValueError as e:
-                failed.append({"key": key, "error": str(e)})
+            valid_updates[key] = value
+
+        # 批量写入：全部校验后只落盘一次（逐键 set 会重复重写整份 config.yml）
+        applied, errors, save_ok = mgr.set_many(valid_updates, persist=True, source="batch")
+        for key, error in errors.items():
+            failed.append({"key": key, "error": error})
+        if save_ok:
+            updated_keys = applied
+        elif applied:
+            for key in applied:
+                failed.append({"key": key, "error": f"Failed to update config key '{key}'"})
 
         if failed and not updated_keys:
             return error_response("All updates failed", code="BATCH_UPDATE_FAILED", status_code=500)

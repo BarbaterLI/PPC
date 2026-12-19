@@ -41,13 +41,16 @@ Journal 方案
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
 import os
 import time
+import weakref
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -110,12 +113,19 @@ class SegmentJournal:
     才写整份快照）。所有写操作同步无 ``await``，故在 asyncio 单线程下天然安全。
     """
 
+    # 进程内仍存活的 journal 实例：open() 同目录新实例（模拟重启/重试）时
+    # 先关闭旧实例的日志句柄，保证 Windows 上日志文件能被压实删除。
+    _live: weakref.WeakSet[SegmentJournal] = weakref.WeakSet()
+
     def __init__(self, path: Path, entries: dict[int, JournalEntry] | None = None) -> None:
         self._path = path
         self._log_path = path.with_name(JOURNAL_LOG_NAME)
         self._entries: dict[int, JournalEntry] = dict(entries or {})
         # 快照（整份 JSON）写入次数：供测试断言其为 O(1) 而非每段一次。
         self._snapshot_writes = 0
+        # 复用的追加句柄：避免每段 open/append/close（Windows 上 ~4 ms/段）。
+        self._log_handle: Any | None = None
+        SegmentJournal._live.add(self)
 
     # ------------------------------------------------------------------ 打开 / 持久化
 
@@ -144,6 +154,9 @@ class SegmentJournal:
             entries = {}
 
         journal = cls(path, entries)
+        for other in list(cls._live):
+            if other is not journal and other._log_path == journal._log_path:
+                other.close()
         if journal._merge_log():  # noqa: SIM102 - _merge_log() 有副作用，嵌套更明确
             # 归并成功后立即压实：下次启动只读一份快照 + 空日志。
             # 若在「写完快照」与「删日志」之间崩溃，日志内容与快照一致，
@@ -284,19 +297,35 @@ class SegmentJournal:
             self._flush()
 
     def _append_entry(self, entry: JournalEntry) -> bool:
-        """向 ``journal.jsonl`` 追加一条记录（单行，写入后关闭即落盘）。"""
+        """向 ``journal.jsonl`` 追加一条记录（复用句柄，flush 后返回）。
+
+        每条仍立即 ``flush()`` 到操作系统，保证后续崩溃时已成功段的记录
+        不丢；但不再每段 open/close（Windows 上约 4 ms/段，2000 段 ~8.5 s）。
+        """
         try:
-            self._log_path.parent.mkdir(parents=True, exist_ok=True)
             line = json.dumps(
                 {"i": entry.index, "size": entry.size, "sha1": entry.text_sha1, "sig": entry.sig},
                 ensure_ascii=False,
             )
-            with self._log_path.open("a", encoding="utf-8") as f:
-                f.write(line + "\n")
+            handle = self._log_handle
+            if handle is None or handle.closed:
+                self._log_path.parent.mkdir(parents=True, exist_ok=True)
+                handle = self._log_path.open("a", encoding="utf-8")
+                self._log_handle = handle
+            handle.write(line + "\n")
+            handle.flush()
             return True
         except OSError as exc:
+            self.close()
             logger.debug("journal 日志追加失败，退回整份快照: %s", exc)
             return False
+
+    def close(self) -> None:
+        """关闭复用的日志句柄（幂等；收尾/异常路径调用）。"""
+        handle, self._log_handle = self._log_handle, None
+        if handle is not None:
+            with contextlib.suppress(OSError):
+                handle.close()
 
     def _flush(self) -> bool:
         """原子写入 ``journal.json`` 快照（tmp + ``os.replace``）。

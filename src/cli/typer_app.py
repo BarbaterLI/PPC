@@ -25,7 +25,6 @@ from .app_registration import (
     register_ext_app,
     register_extension_cli_apps,
 )
-from .output import get_output, setup_logging
 
 # ---------------------------------------------------------------------------
 # 根 Typer app
@@ -42,6 +41,17 @@ app = typer.Typer(
 
 _config = None
 _extension_loader = None
+
+
+def get_output():
+    """延迟导入输出格式化器。
+
+    避免 ``--help`` / 轻量入口在启动阶段加载完整输出栈（Rich 进度条、
+    面板、渲染器与混入类），把导入成本推迟到真正需要输出时。
+    """
+    from .output import get_output as _get_output
+
+    return _get_output()
 
 
 def get_extension_loader() -> ExtensionLoader:
@@ -133,6 +143,12 @@ def main(
     """PPC_NEXT - BarbaterLI项目开发组 (BLY Team) - 终极文本转语音工具
 
     ``--help`` 输出 Typer 标准简洁帮助;``--version`` / ``-V`` 走 Rich 面板。"""
+
+    # 子命令帮助（ppc <cmd> --help）不需要加载配置与输出栈：Typer 在本回调
+    # 返回后直接渲染帮助。此前每次 <cmd> --help 都会触发 config 全链导入
+    # （pydantic + 全部 schema，实测 ~1.0 s）却只用于读取日志级别。
+    if any(a in ("-h", "--help") for a in sys.argv[1:]):
+        return
 
     # 先拦截 --version,标准 --help 由 Typer 自己渲染
     _maybe_handle_root_version(ctx)
@@ -777,8 +793,9 @@ def run():
     # mvp-cleanup:``--help`` 一律由 Typer 渲染(标准简洁版);
     # ``--version / -V`` 走 Rich 面板。
     args = sys.argv[1:]
+    help_requested = any(a in ("-h", "--help") for a in args)
     has_subcommand = any(not a.startswith("-") for a in args)
-    if not has_subcommand:
+    if not has_subcommand and not help_requested:
         # 先应用公共开关(--json/--quiet/--verbose/--no-color/--no-emoji/--timestamps),让版本 /
         # help 的输出也能遵循它们。
         output = get_output()
@@ -803,7 +820,10 @@ def run():
         _verbose = "--verbose" in _args or "-v" in _args
         _quiet = "--quiet" in _args or "-q" in _args
         _json_mode = "--json" in _args
-        setup_logging(verbose=_verbose, quiet=_quiet, json_mode=_json_mode)
+        if not help_requested:
+            from .output import setup_logging
+
+            setup_logging(verbose=_verbose, quiet=_quiet, json_mode=_json_mode)
         try:
             app()
         except SystemExit as e:

@@ -175,9 +175,15 @@ class AudioMerger:
         normalize: bool,
         bitrate: str | None,
     ) -> MergeResult:
-        combined = AudioSegment.silent(duration=0)
-        success_count = 0
+        """pydub 解码合并回退路径（混格式/VBR/归一化场景）。
 
+        旧实现逐段 ``combined += audio``：pydub 的 ``__add__`` 每次把已累积
+        的整段 PCM 与下一段重新拷贝构造新对象，累计 O(N²) 字节拷贝（60 段
+        实测 ~25 s）。现改为：先加载全部段并统一到目标参数（与 pydub
+        ``_sync`` 相同的取最大值语义），再一次性 ``b"".join`` 拼接（O(N)）；
+        段间静音直接按目标帧率/声道/采样宽度生成零字节。
+        """
+        loaded: list[Any] = []
         for audio_path in valid_files:
             try:
                 audio = self._load_audio(audio_path)
@@ -199,13 +205,86 @@ class AudioMerger:
 
             if normalize:
                 audio = self._normalize_volume(audio)
+            loaded.append(audio)
 
+        if not loaded:
+            return MergeResult(success=False, error="合并后音频为空")
+
+        # 测试/非标准对象（无 pydub 元数据属性）走原逐段 += 路径保持兼容
+        required_attrs = ("channels", "frame_rate", "sample_width", "raw_data", "_spawn")
+        if not all(all(hasattr(a, attr) for attr in required_attrs) for a in loaded):
+            return self._merge_multi_sequential(loaded, output_path, silence, bitrate)
+
+        # 目标参数：与 pydub ``AudioSegment._sync`` 一致，取所有段的最大值
+        target_channels = max(a.channels for a in loaded)
+        target_rate = max(a.frame_rate for a in loaded)
+        target_width = max(a.sample_width for a in loaded)
+        frame_bytes = target_channels * target_width
+
+        raw_parts: list[bytes] = []
+        silence_raw = b""
+        if silence > 0:
+            silence_frames = int(target_rate * (silence / 1000.0))
+            silence_raw = b"\x00" * (silence_frames * frame_bytes)
+
+        for idx, audio in enumerate(loaded):
+            if idx > 0 and silence_raw:
+                raw_parts.append(silence_raw)
+            if (audio.channels, audio.frame_rate, audio.sample_width) != (
+                target_channels,
+                target_rate,
+                target_width,
+            ):
+                audio = (
+                    audio.set_channels(target_channels)
+                    .set_frame_rate(target_rate)
+                    .set_sample_width(target_width)
+                )
+            raw_parts.append(audio.raw_data)
+
+        combined_data = b"".join(raw_parts)
+        if not combined_data:
+            return MergeResult(success=False, error="合并后音频为空")
+
+        combined = loaded[0]._spawn(
+            combined_data,
+            overrides={
+                "channels": target_channels,
+                "frame_rate": target_rate,
+                "sample_width": target_width,
+                "frame_width": frame_bytes,
+            },
+        )
+
+        output_format = self._get_format_from_extension(output_path.suffix)
+        export_kwargs: dict[str, Any] = {"format": output_format}
+        if output_format == "mp3":
+            export_kwargs["bitrate"] = bitrate or self._bitrate
+        combined.export(str(output_path), **export_kwargs)
+
+        duration = len(combined) / 1000.0
+        logger.info(f"音频合并完成: {output_path} ({len(loaded)} 个文件)")
+
+        return MergeResult(
+            success=True,
+            output_path=output_path,
+            duration_seconds=duration,
+            file_count=len(loaded),
+        )
+
+    def _merge_multi_sequential(
+        self,
+        loaded: list[Any],
+        output_path: Path,
+        silence: int,
+        bitrate: str | None,
+    ) -> MergeResult:
+        """兼容回退：使用 ``+=`` 经典路径（仅用于缺少 pydub 元数据的替身对象）。"""
+        combined = AudioSegment.silent(duration=0)
+        for audio in loaded:
             if len(combined) > 0:
-                silence_seg = AudioSegment.silent(duration=silence)
-                combined += silence_seg
-
+                combined += AudioSegment.silent(duration=silence)
             combined += audio
-            success_count += 1
 
         if len(combined) == 0:
             return MergeResult(success=False, error="合并后音频为空")
@@ -217,14 +296,12 @@ class AudioMerger:
         combined.export(str(output_path), **export_kwargs)
 
         duration = len(combined) / 1000.0
-
-        logger.info(f"音频合并完成: {output_path} ({success_count} 个文件)")
-
+        logger.info(f"音频合并完成: {output_path} ({len(loaded)} 个文件)")
         return MergeResult(
             success=True,
             output_path=output_path,
             duration_seconds=duration,
-            file_count=success_count,
+            file_count=len(loaded),
         )
 
     async def merge_async(

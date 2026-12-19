@@ -41,6 +41,7 @@ from src.extensions.base import (
 )
 from src.extensions.discovery import (
     ExtensionDiscovery,
+    _extract_extension_deps,
     discover_extensions,
 )
 from src.extensions.executable_adapter import ExecutableExtensionAdapter
@@ -169,7 +170,9 @@ class ExtensionLoader:
         else:
             logger.warning(f"Extension directory does not exist: {directory}")
 
-    async def load_all_extensions(self, force: bool = False) -> dict[str, Extension]:
+    async def load_all_extensions(
+        self, force: bool = False, types: set[ExtensionType] | None = None
+    ) -> dict[str, Extension]:
         """发现并加载所有扩展目录下的扩展（幂等）。
 
         触发条件：``force=False`` 且某个扩展已处于已加载状态时，本方法会
@@ -181,6 +184,9 @@ class ExtensionLoader:
 
         参数:
             force: 为 True 时卸载全部已加载扩展后重新加载
+            types: 非空时仅加载**声明类型**命中这些类型的扩展（含其传递依赖）。
+                清单缺失/无 manifest 的扩展类型未知，一律保留交由加载期判定。
+                ``None`` 表示不过滤（全量加载，保持旧行为）。
 
         返回:
             扩展名 -> 扩展实例（``self._loaded_extensions`` 的浅拷贝）
@@ -201,6 +207,8 @@ class ExtensionLoader:
             all_extensions.extend(exts)
 
         sorted_exts = self._resolve_load_order(all_extensions)
+        if types is not None:
+            sorted_exts = self._filter_extensions_by_types(sorted_exts, set(types))
 
         for ext_info in sorted_exts:
             if self._normalize_source_path(ext_info["path"]) in loaded_paths:
@@ -215,6 +223,63 @@ class ExtensionLoader:
 
         logger.info(f"Extensions loaded: {len(self._loaded_extensions)}, failed: {len(self._failed_extensions)}")
         return self._loaded_extensions.copy()
+
+    @staticmethod
+    def _declared_extension_type(ext_info: dict) -> ExtensionType | None:
+        """从扩展来源的 manifest 预判声明类型；无法判定返回 None。
+
+        仅包目录带 manifest.yml 时可预判；单文件扩展与无 manifest 的包
+        在 import 前无法知道类型，返回 None 交由加载期判定。
+        """
+        path = ext_info.get("path")
+        if ext_info.get("type") != "package" or path is None:
+            return None
+        manifest = read_manifest_from_dir(path)
+        if manifest is None or not manifest.extension_type:
+            return None
+        try:
+            return ExtensionType(manifest.extension_type)
+        except ValueError:
+            return None
+
+    def _filter_extensions_by_types(
+        self, sorted_exts: list[dict], types: set[ExtensionType]
+    ) -> list[dict]:
+        """只保留声明类型命中 ``types`` 的扩展（含其传递依赖）。
+
+        避免「为了请求一种扩展类型而 import 全部扩展」：manifest 已声明
+        类型的扩展若不在请求集合内，其 ``_activate_extension`` 会用 manifest
+        覆盖运行时元数据，因此不可能被当作请求类型使用，可安全跳过。
+        类型未知（无 manifest / 单文件）的扩展保留，保持旧行为。
+        """
+        if not sorted_exts:
+            return []
+
+        names: list[str] = []
+        deps_by_name: dict[str, list[str]] = {}
+        selected: set[int] = set()
+        for index, info in enumerate(sorted_exts):
+            name, deps = _extract_extension_deps(index, info)
+            names.append(name)
+            deps_by_name[name] = deps
+            declared = self._declared_extension_type(info)
+            if declared is None or declared in types:
+                selected.add(index)
+
+        # 传递依赖闭包：被选中扩展依赖的扩展一并加载（依赖可能声明为其它类型）
+        indices_by_name: dict[str, list[int]] = {}
+        for index, name in enumerate(names):
+            indices_by_name.setdefault(name, []).append(index)
+        stack = list(selected)
+        while stack:
+            current = stack.pop()
+            for dep in deps_by_name.get(names[current], []):
+                for dep_index in indices_by_name.get(dep, []):
+                    if dep_index not in selected:
+                        selected.add(dep_index)
+                        stack.append(dep_index)
+
+        return [info for index, info in enumerate(sorted_exts) if index in selected]
 
     @staticmethod
     def _normalize_source_path(path) -> str:

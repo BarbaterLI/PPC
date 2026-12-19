@@ -106,9 +106,18 @@ def main():
             print_version_plain()
             return 0
 
-        from src.cli.output import setup_console
+        _argv = sys.argv[1:]
+        _help_only = "--webui" not in _argv and any(a in ("-h", "--help") for a in _argv)
+        if _help_only:
+            # 帮助路径不导入完整输出栈（Rich 渲染器/混入类/进度条等），
+            # 只做最轻量的标准流 UTF-8 保障；Typer 自行渲染帮助。
+            from src.cli.stdio import ensure_utf8_streams
 
-        setup_console()
+            ensure_utf8_streams()
+        else:
+            from src.cli.output import setup_console
+
+            setup_console()
         if "--webui" in sys.argv:
             host, port, debug, api_token = _parse_webui_args(sys.argv)
             _emit(
@@ -118,6 +127,7 @@ def main():
             return run_webui(host=host, port=port, debug=debug, api_token=api_token)
 
         from src.cli.typer_app import run as run_cli
+
         sys.argv = ["ppc"] + sys.argv[1:]
         run_cli()
         return 0

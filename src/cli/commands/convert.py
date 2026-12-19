@@ -121,11 +121,15 @@ def _build_retry_policy(config: PPCConfig):
     )
 
 
-def _count_segments(input_file: Path, tts_config) -> tuple[int, str | None]:
+def _count_segments(input_file: Path, tts_config) -> tuple[int, str | None, list[str] | None]:
     """预分段以获取段数（让 --one 进度显示总段数而非 1）。
 
-    返回 ``(段数, 已读文本)``：文本一并交给执行路径复用，避免第二次全量读
-    （12.x 单遍 IO）。
+    返回 ``(段数, 已读文本, 已分段列表)``：
+    * 文本交给执行路径复用，避免第二次全量读（12.x 单遍 IO）；
+    * 分段列表直接透传给引擎，避免 ``synthesize_segmented`` 再次
+      ``sanitize+split``（实测 10 MB 文本双跑约 9.4 s 纯浪费）。
+      ``len(text) <= max_segment_length`` 时为 ``None``（无需预分段，
+      引擎走单段快速路径只做一次 normalize）。
     """
     from ...text.segmenter import TextSegmenter
     from ...utils.files import read_text_auto
@@ -134,15 +138,17 @@ def _count_segments(input_file: Path, tts_config) -> tuple[int, str | None]:
         _text, _enc = read_text_auto(input_file)
     except (OSError, UnicodeDecodeError):
         _text = ""
+    segments: list[str] | None = None
     if _text and _text.strip():
         if len(_text) <= tts_config.max_segment_length:
-            _segments = [_text]
+            count = 1
         else:
             _segmenter = TextSegmenter.from_config(tts_config)
-            _segments = _segmenter.split(_text, tts_config.max_segment_length) or [_text]
+            segments = _segmenter.split(_text, tts_config.max_segment_length) or [_text]
+            count = len(segments)
     else:
-        _segments = []
-    return len(_segments), (_text or None)
+        count = 0
+    return count, (_text or None), segments
 
 
 def _log_convert_details(options: ConvertOptions, output_dir: Path, config: PPCConfig, output_formatter: OutputFormatter) -> None:
@@ -301,7 +307,7 @@ def _run_convert_one(
 ) -> None:
     output_file = output_dir / (options.input.stem + ".mp3")
 
-    total_segments, prefetched_text = _count_segments(options.input, config.tts)
+    total_segments, prefetched_text, prefetched_segments = _count_segments(options.input, config.tts)
     if total_segments == 0:
         raise CLIError(
             E.E_INPUT_EMPTY,
@@ -322,7 +328,11 @@ def _run_convert_one(
             progress_handler.start()
             try:
                 ok = await executor.execute_one(
-                    options.input, output_file, progress_handler=progress_handler, text=prefetched_text
+                    options.input,
+                    output_file,
+                    progress_handler=progress_handler,
+                    text=prefetched_text,
+                    segments=prefetched_segments,
                 )
             except KeyboardInterrupt:
                 output_formatter.warning_panel("用户中断", title="中断")

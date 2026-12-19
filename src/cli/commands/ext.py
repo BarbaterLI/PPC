@@ -4,8 +4,6 @@ from pathlib import Path
 
 import typer
 
-from src.cli.output import get_output
-
 from ...core.exceptions import CLIError
 from ...core.exceptions import ErrorCodes as E
 
@@ -30,6 +28,7 @@ def ext_install(
         ppc ext install my_ext.ppcext.zip
         ppc ext install my_ext.ppcext.zip --force
     """
+    from src.cli.output import get_output
     from src.extensions.package import ExtensionPackageManager
 
     output = get_output()
@@ -73,6 +72,7 @@ def ext_uninstall(
         ppc ext uninstall my_extension
         ppc ext uninstall my_extension --force
     """
+    from src.cli.output import get_output
     from src.extensions.package import ExtensionPackageManager
 
     output = get_output()
@@ -101,6 +101,8 @@ def ext_list():
         ppc --json ext list
         ppc --json ext list | jq '.[].name'
     """
+    from src.cli.output import get_output
+
     output = get_output()
     records = collect_extension_records()
     headers = ["Name", "Version", "Type", "Description"]
@@ -181,6 +183,7 @@ def ext_info(
     Examples:
         ppc ext info my_extension
     """
+    from src.cli.output import get_output
     from src.extensions.package import ExtensionPackageManager
 
     output = get_output()
@@ -239,6 +242,7 @@ def ext_create(
         ppc ext create my_extension
         ppc ext create my_extension -o ./my_projects
     """
+    from src.cli.output import get_output
     from src.extensions.package import ExtensionPackageManager
 
     output = get_output()

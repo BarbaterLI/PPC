@@ -31,18 +31,23 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-# 进程内单例：loader 实例与「是否已尝试加载」标志。
+# 进程内单例：loader 实例与按类型加载进度。
+# - ``_loader``：已构造的 loader（门禁拒绝 / 加载失败时保持 None）；
+# - ``_full_attempted``：是否已做过全量加载（或门禁拒绝/加载失败，后续直接复用结论）；
+# - ``_attempted_types``：已尝试过加载的类型（成功时对应扩展已加载，失败则全量失败）。
 _loader: Any | None = None
-_loaded = False
+_full_attempted = False
+_attempted_types: set[Any] = set()
 _lock = threading.RLock()
 
 
 def reset_active_extensions() -> None:
     """重置缓存（测试专用；让下一次取用重新加载扩展）。"""
-    global _loader, _loaded
+    global _loader, _full_attempted
     with _lock:
         _loader = None
-        _loaded = False
+        _full_attempted = False
+        _attempted_types.clear()
 
 
 def _gate() -> tuple[bool, str]:
@@ -79,45 +84,70 @@ def _build_loader() -> Any | None:
         return None
 
 
-async def load_active_extensions() -> Any | None:
-    """异步加载扩展（幂等）。返回 loader；被配置拒绝或失败时返回 None。"""
-    global _loader, _loaded
-    if _loaded:
+async def load_active_extensions(extension_types: set[Any] | None = None) -> Any | None:
+    """异步加载扩展（幂等）。
+
+    ``extension_types`` 非空时按类型**按需加载**：只加载 manifest 声明类型命中
+    这些类型的扩展（含依赖），其余扩展不 import——避免为了取一种类型而加载
+    全部扩展（实测全量加载 2.4–3.0 s）。为 ``None`` 时全量加载（保持旧行为）。
+
+    返回 loader；被配置拒绝或失败时返回 None。同一类型重复请求不会重复加载；
+    后续请求其它类型时在已加载的 loader 上增量加载该类型。
+    """
+    global _loader, _full_attempted
+    if _full_attempted:
+        return _loader
+    if extension_types is not None and extension_types <= _attempted_types:
         return _loader
     with _lock:
-        if _loaded:
+        if _full_attempted:
             return _loader
+        if extension_types is None:
+            pending: set[Any] | None = None
+        else:
+            pending = set(extension_types) - _attempted_types
+            if not pending:
+                return _loader
+
         allowed, reason = _gate()
         if not allowed:
             logger.debug("跳过扩展加载: %s", reason)
-            _loaded = True
+            _full_attempted = True
             _loader = None
             return None
-        loader = _build_loader()
+        loader = _loader if _loader is not None else _build_loader()
         if loader is None:
-            _loaded = True
+            _full_attempted = True
             return None
         try:
-            await loader.load_all_extensions()
+            if pending is None:
+                await loader.load_all_extensions()
+            else:
+                await loader.load_all_extensions(types=pending)
         except Exception as exc:  # noqa: BLE001 - 扩展问题不阻断主流程
             logger.warning("加载扩展失败，本次按无扩展运行: %s", exc)
-            _loaded = True
+            _full_attempted = True
             _loader = None
             return None
         _loader = loader
-        _loaded = True
+        if extension_types is None:
+            _full_attempted = True
+        else:
+            _attempted_types.update(extension_types)
         return _loader
 
 
-def load_active_extensions_sync() -> Any | None:
+def load_active_extensions_sync(extension_types: set[Any] | None = None) -> Any | None:
     """同步加载扩展（幂等）。
 
     供同步调用方（``ChapterSplitter`` 等）使用。已有事件循环在跑时，
     在独立线程里新建事件循环执行加载，避免 ``asyncio.run`` 的
     "cannot be called from a running event loop"。
     """
-    global _loader, _loaded
-    if _loaded:
+    global _loader, _full_attempted
+    if _full_attempted:
+        return _loader
+    if extension_types is not None and extension_types <= _attempted_types:
         return _loader
 
     try:
@@ -128,11 +158,11 @@ def load_active_extensions_sync() -> Any | None:
 
     if not running:
         try:
-            return asyncio.run(load_active_extensions())
+            return asyncio.run(load_active_extensions(extension_types))
         except Exception as exc:  # noqa: BLE001
             logger.warning("同步加载扩展失败: %s", exc)
             with _lock:
-                _loaded = True
+                _full_attempted = True
                 _loader = None
             return None
 
@@ -140,7 +170,7 @@ def load_active_extensions_sync() -> Any | None:
 
     def _runner() -> None:
         try:
-            result["loader"] = asyncio.run(load_active_extensions())
+            result["loader"] = asyncio.run(load_active_extensions(extension_types))
         except Exception as exc:  # noqa: BLE001
             result["error"] = exc
 
@@ -175,7 +205,7 @@ def _instances_of(loader: Any, extension_type: Any) -> list[Any]:
 
 async def aget_active_extensions(extension_type: Any) -> list[Any]:
     """异步取指定类型的已启用扩展实例（无扩展时返回空列表）。"""
-    loader = await load_active_extensions()
+    loader = await load_active_extensions({extension_type})
     if loader is None:
         return []
     return _instances_of(loader, extension_type)
@@ -183,7 +213,7 @@ async def aget_active_extensions(extension_type: Any) -> list[Any]:
 
 def get_active_extensions(extension_type: Any) -> list[Any]:
     """同步取指定类型的已启用扩展实例（无扩展时返回空列表）。"""
-    loader = load_active_extensions_sync()
+    loader = load_active_extensions_sync({extension_type})
     if loader is None:
         return []
     return _instances_of(loader, extension_type)

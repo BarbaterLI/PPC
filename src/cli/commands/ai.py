@@ -25,7 +25,6 @@ import typer
 
 from ...core.exceptions import CLIError
 from ...core.exceptions import ErrorCodes as E
-from ..output import get_output
 
 ai_app = typer.Typer(
     name="ai",
@@ -69,6 +68,7 @@ def ai_assign(
     重复运行覆盖它不会伤到用户的配置；而 ``--save-cast`` 指向的文件可能是手写
     的 cast.yml，没有 ``--force`` 一律拒绝覆盖。
     """
+    from ..output import get_output
     from .ai_common import (
         AiOverrides,
         apply_ai_overrides,
@@ -146,6 +146,7 @@ def ai_annotate(
 
     结果按「章节正文 + 角色表」指纹缓存；失败整章回退正则匹配器，不阻断后续合成。
     """
+    from ..output import get_output
     from .ai_common import (
         AiOverrides,
         apply_ai_overrides,
@@ -195,6 +196,8 @@ def ai_doctor(
 
     默认**不联网**：只做本地检查，避免为了看配置而先付一次请求。
     """
+    from ..output import get_output
+
     fmt = get_output()
     from .ai_common import build_ai_config
 
@@ -320,6 +323,7 @@ def ai_discover(
     """
     from ...text.cast_discover import discover_candidates, render_draft
     from ...text.token_budget import plan_context
+    from ..output import get_output
     from .ai_common import read_text, resolve_ai_target
 
     fmt = get_output()

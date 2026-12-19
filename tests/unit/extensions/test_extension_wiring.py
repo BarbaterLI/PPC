@@ -19,7 +19,6 @@ import pytest
 
 from src.extensions.base.interfaces.text import SplitSegment
 
-
 # ---------------------------------------------------------------------------
 # 测试替身
 # ---------------------------------------------------------------------------
@@ -115,7 +114,8 @@ def test_bridge_returns_empty_when_no_extensions(monkeypatch):
     """无扩展时返回空列表，宿主行为不变。"""
     import src.extensions.active as active
 
-    monkeypatch.setattr(active, "_loaded", True, raising=False)
+    active.reset_active_extensions()
+    monkeypatch.setattr(active, "_full_attempted", True, raising=False)
     monkeypatch.setattr(active, "_loader", None, raising=False)
 
     assert active.get_active_extensions(active.get_extension_type("split_strategy")) == []

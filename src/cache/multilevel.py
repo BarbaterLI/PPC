@@ -235,6 +235,12 @@ class MultiLevelCache:
         l2_keys = set(self.l2.keys())
         return list(l1_keys | l2_keys)
 
+    def flush(self) -> None:
+        """把 L2 磁盘缓存的脏元数据立即落盘（无该方法时静默跳过）。"""
+        flush = getattr(self.l2, "flush", None)
+        if callable(flush):
+            flush()
+
     def clear(self) -> None:
         """Clear all cache"""
         self.l1.clear()

@@ -25,20 +25,17 @@ def _config_path(output, config_manager):
 def _config_wizard(output, config_manager, full: bool):
     result = output.config_wizard(full=full)
     if result:
-        failed: dict[str, str] = {}
-        applied: dict[str, object] = {}
-        for config_key, config_value in result.items():
-            try:
-                if config_manager.set(config_key, config_value, persist=True):
-                    applied[config_key] = config_value
-                else:
-                    failed[config_key] = "保存失败"
-            except ValueError as exc:
-                failed[config_key] = str(exc)
+        # 批量写入：校验全部键后只落盘一次（逐键持久化会重写 29 次 config.yml）
+        applied_keys, failed, save_ok = config_manager.set_many(result, persist=True, source="wizard")
+        applied: dict[str, object] = {k: result[k] for k in applied_keys}
+        if not save_ok:
+            failed = {**failed, "<save>": "保存到配置文件失败"}
 
         if failed:
             details = {k: str(v) for k, v in applied.items()}
-            details.update({k: f"未写入: {v}" for k, v in failed.items()})
+            details.update({k: f"未写入: {v}" for k, v in failed.items() if k != "<save>"})
+            if not save_ok:
+                details["<save>"] = "保存到配置文件失败"
             output.warning_panel(
                 f"配置向导部分失败：{len(failed)} 项未写入",
                 title="配置向导",

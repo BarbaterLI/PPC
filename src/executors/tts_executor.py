@@ -132,6 +132,7 @@ class TTSExecutor(BaseExecutor[Path, Any]):
         self._checkpoint_manager: CheckpointManager | None = None
         self._checkpoint_interval = 5
         self._tasks_since_checkpoint = 0
+        self._checkpoint_saving = False
 
         self._quarantine_queue: QuarantineQueue | None = None
 
@@ -215,7 +216,10 @@ class TTSExecutor(BaseExecutor[Path, Any]):
             # 持有 loader 引用：它是扩展实例的宿主，若在此处被 GC 回收，
             # 扩展的 cleanup() 将永远不会被调用（executable 扩展的进程/IPC/
             # 监控线程随之泄漏）。cleanup() 中统一释放。
-            await loader.load_all_extensions()
+            # 只需 TTS_BACKEND 类型：按需加载，避免为解析后端 import 全部扩展
+            from ..extensions.base import ExtensionType
+
+            await loader.load_all_extensions(types={ExtensionType.TTS_BACKEND})
             self._backend_loader = loader
         except Exception as exc:  # noqa: BLE001 - 加载失败不应阻断转换流程
             # 注意：不在失败时置位 _backend_ensured —— 这是**瞬时**失败
@@ -386,6 +390,7 @@ class TTSExecutor(BaseExecutor[Path, Any]):
         disable_timeout: bool = False,
         progress_handler: Any | None = None,
         text: str | None = None,
+        segments: list[str] | None = None,
     ) -> ExecutionResult:
         """执行单个 TTS 任务：读取文本文件并调用引擎合成语音
 
@@ -416,12 +421,21 @@ class TTSExecutor(BaseExecutor[Path, Any]):
             if self._engine is None:
                 raise RuntimeError("TTSExecutor 未初始化，请先调用 initialize()")
 
-            result = await self._engine.synthesize_segmented(
-                text,
-                output_path,
-                disable_timeout=disable_timeout,
-                progress_handler=progress_handler,
-            )
+            if segments is not None:
+                result = await self._engine.synthesize_segmented(
+                    text,
+                    output_path,
+                    disable_timeout=disable_timeout,
+                    progress_handler=progress_handler,
+                    segments=segments,
+                )
+            else:
+                result = await self._engine.synthesize_segmented(
+                    text,
+                    output_path,
+                    disable_timeout=disable_timeout,
+                    progress_handler=progress_handler,
+                )
 
             if not result.success:
                 return result
@@ -492,12 +506,14 @@ class TTSExecutor(BaseExecutor[Path, Any]):
         output_path: Path,
         progress_handler: Any | None = None,
         text: str | None = None,
+        segments: list[str] | None = None,
     ) -> bool:
         """--one 模式：单文件无限重试，单次无超时。
 
         - 失败后固定退避 N 秒（默认复用 no_audio.delay_seconds）后继续
         - Ctrl+C 立即抛出 KeyboardInterrupt
         - ``text``：调用方已预读的文本（如 CLI 预分段计数），首次尝试直接复用
+        - ``segments``：调用方已切好的分段列表（仅首次尝试复用，避免重复分段）
         """
         self._check_initialized()
         attempt = 0
@@ -517,8 +533,10 @@ class TTSExecutor(BaseExecutor[Path, Any]):
                     disable_timeout=True,
                     progress_handler=progress_handler,
                     text=text,
+                    segments=segments,
                 )
                 text = None  # 重试时重读文件，反映磁盘最新内容
+                segments = None
                 if result.success:
                     if progress_handler:
                         progress_handler.on_task_complete(task_id, True)
@@ -1121,25 +1139,48 @@ class TTSExecutor(BaseExecutor[Path, Any]):
 
         await self._save_checkpoint_if_needed(success=False)
 
+    def _effective_checkpoint_interval(self) -> int:
+        """大任务表下放大保存间隔，避免 O(N²) 级累计重写。
+
+        每 5 个任务保存一次在 N=2000 时触发 400 次全表遍历/写盘（累计
+        ~22–44 s）。按 N/50 放大间隔后仍保留断点恢复粒度（最多丢约 40 个
+        已完成任务的状态，重启后按 pending 重做），写入次数降为 ~N/50。
+        """
+        return max(self._checkpoint_interval, (len(self._tasks) + 49) // 50)
+
     async def _save_checkpoint_if_needed(self, success: bool = True):
         if self._checkpoint_manager is None:
             return
 
         self._tasks_since_checkpoint += 1
-        if self._tasks_since_checkpoint >= self._checkpoint_interval:
-            await self._save_checkpoint()
+        if (
+            self._tasks_since_checkpoint >= self._effective_checkpoint_interval()
+            and await self._save_checkpoint()
+        ):
             self._tasks_since_checkpoint = 0
 
-    async def _save_checkpoint(self):
+    async def _save_checkpoint(self) -> bool:
         if self._checkpoint_manager is None:
-            return
-
+            return False
+        # 后台写盘进行中：跳过本次（后续触发点或批次末尾最终保存会兜底），
+        # 避免并发写同一 .tmp 文件/交错序列化。
+        if self._checkpoint_saving:
+            return False
         try:
+            self._checkpoint_saving = True
             self._checkpoint_manager.update_checkpoint(self._tasks)
-            self._checkpoint_manager.save()
-            logger.debug("检查点已保存")
+            payload = self._checkpoint_manager.build_payload()
+            if payload is None:
+                return False
+            ok = await asyncio.to_thread(self._checkpoint_manager.save_payload, payload)
+            if ok:
+                logger.debug("检查点已保存")
+            return bool(ok)
         except Exception as e:
             logger.warning("保存检查点失败: %s", e)
+            return False
+        finally:
+            self._checkpoint_saving = False
 
     def get_stats(self) -> dict[str, Any]:
         """获取执行器统计信息"""

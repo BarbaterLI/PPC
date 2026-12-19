@@ -15,20 +15,24 @@ logger = logging.getLogger(__name__)
 
 
 def _is_within(path: Path, root: Path) -> bool:
-    """纯路径计算判断 ``path`` 是否在 ``root`` 内（不触盘）。
+    """纯字符串计算判断 ``path`` 是否在 ``root`` 内（不触盘、不构造 Path 对象）。
 
     用于替代 ``path.resolve().relative_to(root.resolve())``：后者每次都要走
-    ``GetFinalPathNameByHandle``（Windows 上 ~1.4ms/次），缓存条目一多就成为
-    启动瓶颈。``os.path.normpath`` 已能归一 ``..`` 与反斜杠，足以拦住越界。
+    ``GetFinalPathNameByHandle``（Windows 上 ~1.4ms/次）；``Path.relative_to``
+    自身构造 Path 也较慢（实测 3085 条仍占 0.88 s）。改为 normpath +
+    normcase 前缀比较后降至毫秒级。``os.path.normpath`` 已归一 ``..``
+    与分隔符，足以拦住越界；Windows 盘符/大小写由 normcase 处理。
     """
     norm = os.path.normpath(str(path))
+    root_norm = os.path.normpath(str(root))
     if not os.path.isabs(norm):
-        norm = os.path.normpath(os.path.join(str(root), norm))
-    try:
-        Path(norm).relative_to(root)
-    except ValueError:
-        return False
-    return True
+        norm = os.path.normpath(os.path.join(root_norm, norm))
+    p = os.path.normcase(norm)
+    r = os.path.normcase(root_norm)
+    if p == r:
+        return True
+    prefix = r if r.endswith(os.sep) else r + os.sep
+    return p.startswith(prefix)
 
 
 @dataclass
@@ -159,7 +163,8 @@ class DiskCache:
                 for key, entry in self._metadata.items()
             }
             with open(temp_file, "w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
+                # 紧凑 JSON：metadata 达 1 MB 时体积减半，加载与重写更快
+                json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(temp_file, self._metadata_file)
@@ -175,17 +180,23 @@ class DiskCache:
                 temp_file.unlink(missing_ok=True)
 
     def _maybe_save_metadata(self) -> None:
-        """Conditionally save metadata based on interval and operation count"""
-        current_time = time.time()
-        self._metadata_op_count += 1
+        """按时间节流保存 metadata（≥ interval 秒且 dirty 才写）。
 
-        should_save = self._metadata_dirty and (
-            current_time - self._last_metadata_save >= self._metadata_save_interval
-            or self._metadata_op_count >= self._save_metadata_threshold
-        )
-
-        if should_save:
+        旧实现额外按「每 10 次操作」触发整表重写 + fsync：写入放大随条目数
+        线性增长（600 条时平均 9.8 ms/条），且批量转换期间大部分操作只是
+        ``get()`` 更新访问计数。改为纯时间节流，读路径不再标脏；
+        进程收尾由 :meth:`flush` 兜底落盘。
+        """
+        if not self._metadata_dirty:
+            return
+        if time.time() - self._last_metadata_save >= self._metadata_save_interval:
             self._save_metadata()
+
+    def flush(self) -> None:
+        """如有未保存的元数据变更则立即落盘（引擎/进程收尾时调用）。"""
+        with self._lock:
+            if self._metadata_dirty:
+                self._save_metadata()
 
     def _mark_metadata_dirty(self) -> None:
         """Mark metadata as dirty and maybe save"""
@@ -224,9 +235,10 @@ class DiskCache:
                 with open(file_path, "rb") as f:
                     data = f.read()
 
+                # 访问统计只更新内存；不逐次标脏，避免读路径触发元数据重写/fsync
+                # （下次 set/delete 触发保存时自然带上最新访问时间与计数）。
                 entry.access_count += 1
                 entry.last_access_time = time.time()
-                self._mark_metadata_dirty()
                 return data
             except Exception as e:
                 logger.warning(f"Failed to read disk cache: {key}, {e}")

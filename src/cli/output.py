@@ -1,10 +1,8 @@
 """Output formatting module - Clean, friendly terminal output using Rich."""
 
 import contextlib
-import io
 import json
 import logging
-import os
 import sys
 from dataclasses import dataclass
 from datetime import datetime
@@ -53,15 +51,10 @@ def setup_console() -> None:
     # - Windows 传统控制台默认 GBK/cp936；
     # - Linux 的 LC_ALL=C / POSIX locale 下 stdout 编码为 ASCII/ANSI_X3.4-1968，
     #   会导致 Rich 与中文输出崩溃或乱码。
-    # 仅在编码确实非 UTF-8 时包装，避免对正常环境产生任何开销。
-    if sys.stdout.encoding != "utf-8" or sys.stderr.encoding != "utf-8":
-        os.environ.setdefault("PYTHONIOENCODING", "utf-8")
-        stdout_buffer = getattr(sys.stdout, "buffer", None)
-        stderr_buffer = getattr(sys.stderr, "buffer", None)
-        if sys.stdout.encoding != "utf-8" and stdout_buffer is not None:
-            sys.stdout = io.TextIOWrapper(stdout_buffer, encoding="utf-8", line_buffering=True)
-        if sys.stderr.encoding != "utf-8" and stderr_buffer is not None:
-            sys.stderr = io.TextIOWrapper(stderr_buffer, encoding="utf-8", line_buffering=True)
+    # 逻辑抽到轻量模块 src.cli.stdio，帮助路径无需加载完整输出栈。
+    from src.cli.stdio import ensure_utf8_streams
+
+    ensure_utf8_streams()
 
     # 向 utils.elevation 注入全局 console 工厂，解耦 utils → cli 的层级倒置。
     set_console_factory(lambda: console)

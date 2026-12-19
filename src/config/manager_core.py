@@ -212,20 +212,50 @@ class ConfigManager(ConfigStore):
     def config_source_exists(self) -> bool:
         return self.config_path.exists()
 
-    def apply_config_patch(self, patch: dict[str, Any]) -> list[str]:
-        changed_keys = []
+    def set_many(
+        self,
+        updates: dict[str, Any],
+        persist: bool = True,
+        source: str = "batch",
+    ) -> tuple[list[str], dict[str, str], bool]:
+        """批量更新配置：逐键校验写内存，最后统一落盘一次。
 
+        逐键调用 ``set(persist=True)`` 时每次都会用 ruamel 重写整份
+        config.yml（实测单次 ~340 ms，向导 29 个键约 10 s）。本方法把
+        持久化合并为**一次**：写入并校验全部键后只调用一次保存。
+
+        语义：
+        * 无效键/非法值的条目跳过并记入 ``errors``（不影响其它键）；
+        * 返回值 ``(applied, errors, save_ok)``；``applied`` 含成功写入
+          （或值未变化）的键；``save_ok`` 为 False 表示落盘失败。
+        """
+        applied: list[str] = []
+        errors: dict[str, str] = {}
+        if not updates:
+            return applied, errors, True
         with self._lock:
-            for key, value in patch.items():
+            self._persistence.check_cache()
+            for key, value in updates.items():
                 try:
-                    if self.set(key, value, source="patch"):
-                        changed_keys.append(key)
-                except ValueError as e:
-                    logger.error("更新配置失败: %s, 错误: %s", key, e)
+                    if self.set(key, value, persist=False, source=source):
+                        applied.append(key)
+                    else:
+                        errors[key] = "更新失败"
+                except ValueError as exc:
+                    errors[key] = str(exc)
+            save_ok = True
+            if applied and persist:
+                save_ok = self._persistence.save()
+                if not save_ok:
+                    logger.error("批量配置保存到文件失败（%d 项已写入内存）", len(applied))
+        return applied, errors, save_ok
 
+    def apply_config_patch(self, patch: dict[str, Any]) -> list[str]:
+        changed_keys, errors, _save_ok = self.set_many(patch, persist=True, source="patch")
+        for key, error in errors.items():
+            logger.error("更新配置失败: %s, 错误: %s", key, error)
         if changed_keys:
             logger.info("配置补丁已应用，变更 %d 项", len(changed_keys))
-
         return changed_keys
 
     def get_change_history(self, limit: int = 50) -> list[ConfigChangeEvent]:
