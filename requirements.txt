@@ -10,7 +10,7 @@ waitress>=3.0.0
 # edge-tts 与 src/distributed/ 均直接使用 aiohttp，不可依赖传递引入
 aiohttp>=3.9.0
 # SSL 证书包，src/engines/edge_tts/ 直接引用
-certifi>=2024.2.2
+certifi>=2026.11.20
 
 # TTS 引擎
 # 可选 fallback 依赖 / Optional fallback dependency (customized copy lives in src/engines/edge_tts/)
