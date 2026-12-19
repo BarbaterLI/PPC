@@ -6,7 +6,7 @@ PPC_NEXT 将大批量 `.txt` 章节文件转换为高音质 MP3 有声书：内�
 （含 UA/MUID 轮换、熔断、限流、静默重试等风控自适应机制）、章节分割、断点续传、
 失败隔离、多节点分布式执行、插件扩展体系与 Vue WebUI。
 
-> **当前为 `12.0.1` 正式版**（版本号唯一来源 [`src/version.py`](src/version.py)，
+> **当前为 `13.0.0` 正式版**（版本号唯一来源 [`src/version.py`](src/version.py)，
 > 变更历史见 [CHANGELOG.md](CHANGELOG.md)）。
 
 ---

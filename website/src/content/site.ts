@@ -12,7 +12,7 @@ export const site = {
   repoIssues: 'https://github.com/BarbaterLI/PPC/issues',
   repoReleases: 'https://github.com/BarbaterLI/PPC/releases',
   license: 'Apache-2.0',
-  version: 'v12.0.1',
+  version: 'v13.0.0',
   commits: '79',
   tests: '180',
   loc: '50K+',
