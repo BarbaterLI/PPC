@@ -69,3 +69,15 @@ Thumbs.db
 *.orig
 *.rej
 *.bak
+
+# ===== 本地工具 / 个人配置（不入库） =====
+# WorkBuddy 会话与记忆目录
+.workbuddy/
+# 个人本机配置；缺失时首次加载会由 src/config/templates/config_template.yml 自动生成
+config.yml
+
+# ===== Nuitka 编译输出 / 扩展运行数据 =====
+# build_exe.ps1 的默认输出目录（-Clean 会清理重建）
+compiled_output/
+# 扩展运行时数据、日志、沙箱产物
+extensions_data/
