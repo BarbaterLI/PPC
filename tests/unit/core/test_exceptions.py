@@ -196,3 +196,28 @@ class TestCLIError:
         err = CLIError(ErrorCodes.E_NETWORK, "no net")
         assert isinstance(err, PPCError)
         assert err.error_code == "E_NETWORK"
+
+
+def test_cli_error_handler_renders_cause_before_clearing(monkeypatch, capsys) -> None:
+    """_cli_error_handler 必须先让 --verbose 渲染 __cause__ 堆栈，再清除异常链。"""
+    import pytest
+
+    from src.cli import typer_app
+    from src.cli.output import OutputFormatter
+
+    manager = OutputFormatter(verbose=True)
+    monkeypatch.setattr(typer_app, "get_output", lambda: manager)
+
+    try:
+        raise FileNotFoundError(2, "模拟内部文件缺失", "python.exe")
+    except FileNotFoundError as inner:
+        wrapped = CLIError(ErrorCodes.E_BUSINESS, str(inner))
+        wrapped.__cause__ = inner
+        with pytest.raises(SystemExit) as ei:
+            typer_app._cli_error_handler(wrapped)
+
+    assert ei.value.code == wrapped.exit_code
+    out = capsys.readouterr().out
+    assert "模拟内部文件缺失" in out
+    assert "Traceback" in out
+    assert wrapped.__cause__ is None

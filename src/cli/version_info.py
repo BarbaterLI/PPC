@@ -57,7 +57,15 @@ def _dist_version_from_site(dist: str) -> str:
                     return ver
     except Exception:  # noqa: BLE001 - 版本展示失败绝不影响启动
         pass
-    return "-"
+    # Nuitka standalone 等编译产物：``*.dist-info`` 内嵌于二进制元数据而非磁盘目录，
+    # 此处回退到 ``importlib.metadata``（仅在扫描失败的分支惰性导入，常规 CPython
+    # 冷启动不会触发该模块加载）。
+    try:
+        from importlib.metadata import version as _pkg_version
+
+        return _pkg_version(dist.replace("_", "-"))
+    except Exception:  # noqa: BLE001
+        return "-"
 
 
 def version_info_dict() -> dict[str, str]:

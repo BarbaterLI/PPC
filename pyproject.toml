@@ -13,7 +13,7 @@ requires-python = ">=3.12"
 # 零解码帧路由，不需要本组依赖。
 audio = [
     "pydub==0.25.1",
-    "audioop-lts>=0.2.0; python_version >= '3.13'",
+    "audioop-lts>=0.3.1; python_version >= '3.13'",
 ]
 
 [tool.setuptools.packages.find]

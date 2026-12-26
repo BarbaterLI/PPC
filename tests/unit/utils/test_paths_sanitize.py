@@ -55,3 +55,73 @@ def test_illegal_chars_replaced() -> None:
 def test_extension_preserved_when_short() -> None:
     assert sanitize_filename("book.mp3") == "book.mp3"
     assert sanitize_filename("book.mp3", max_length=4) == "book"
+
+
+@pytest.mark.parametrize("onefile", [False, True])
+def test_get_project_root_nuitka_uses_main_file_parent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path, onefile: bool
+) -> None:
+    """Nuitka 下优先取 ``__main__.__file__`` 父目录（onefile 解压目录与 standalone 均适用）。"""
+    import sys
+
+    from src.utils import paths
+
+    unpack_dir = tmp_path / ("unpack_tmp" if onefile else "ppc.dist")
+    unpack_dir.mkdir()
+    outer_dir = tmp_path / "outer"
+    outer_dir.mkdir()
+
+    fake_main = type("FakeMain", (), {"__file__": str(unpack_dir / "ppc.py")})()
+    monkeypatch.setattr(paths, "is_nuitka", lambda: True)
+    monkeypatch.setitem(sys.modules, "__main__", fake_main)
+    monkeypatch.setattr(paths.sys, "executable", str(outer_dir / "ppc.exe"))
+    paths.get_project_root.cache_clear()
+    try:
+        assert paths.get_project_root() == unpack_dir.resolve()
+    finally:
+        paths.get_project_root.cache_clear()
+
+
+def test_get_project_root_nuitka_fallback_to_sys_executable(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    import sys
+
+    from src.utils import paths
+
+    fake_main = type("FakeMain", (), {})()  # 无 __file__
+    monkeypatch.setattr(paths, "is_nuitka", lambda: True)
+    monkeypatch.setitem(sys.modules, "__main__", fake_main)
+    monkeypatch.setattr(paths.sys, "executable", str(tmp_path / "ppc.exe"))
+    paths.get_project_root.cache_clear()
+    try:
+        assert paths.get_project_root() == tmp_path.resolve()
+    finally:
+        paths.get_project_root.cache_clear()
+
+
+def test_get_process_executable_uses_compiled_process_exe_not_fake_python_exe(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    """Nuitka 下 sys.executable 是虚构 python.exe，真实路径须取自 __compiled__.process_exe。"""
+    import sys
+
+    from src.utils import paths
+
+    real_exe = tmp_path / "ppc.exe"
+    real_exe.write_bytes(b"MZ")
+    fake_py = tmp_path / "python.exe"  # 不存在于磁盘
+
+    comp = type("Comp", (), {"process_exe": str(real_exe)})()
+    fake_main = type("FakeMain", (), {"__compiled__": comp})()
+    monkeypatch.setattr(paths, "is_nuitka", lambda: True)
+    monkeypatch.setitem(sys.modules, "__main__", fake_main)
+    monkeypatch.setattr(paths.sys, "executable", str(fake_py))
+
+    assert paths.get_process_executable() == real_exe.resolve()
+
+    # UAC 提权重启在编译模式下也应使用真实 ppc.exe 而非虚构 python.exe
+    from src.utils import elevation
+
+    monkeypatch.setattr(sys, "argv", [str(real_exe), "bench", "startup"])
+    exe_arg, params_arg = elevation._build_relaunch_params()
+    assert exe_arg == str(real_exe.resolve())
+    assert params_arg == '"bench" "startup"'

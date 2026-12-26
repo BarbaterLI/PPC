@@ -42,9 +42,15 @@
     用于编译的 Python 解释器路径（别名 PythonPath）。也可通过环境变量 PYTHON 指定；
     默认取 PATH 中的 `python`。建议指向已安装 requirements.txt 与 Nuitka 的解释器。
 
+.PARAMETER SaveLog
+    保存完整编译日志到 compiled_output\build-<版本>-<时间戳>.log（UTF-8），控制台同时实时显示。
+
+.PARAMETER LogFile
+    指定编译日志保存路径（别名 LogPath），传入即自动开启日志保存；与 -SaveLog 二选一即可。
+
 .EXAMPLE
-    .\scripts\build_exe.ps1 -Python .\.venv\Scripts\python.exe -Clean -NoLto
-    使用项目虚拟环境编译（不带 LTO，速度更快），完成后自动运行 --version 冒烟测试。
+    .\scripts\build_exe.ps1 -Python .\.venv\Scripts\python.exe -Clean -SaveLog
+    使用项目虚拟环境完整编译并保存日志，完成后自动运行 --version 冒烟测试。
 
 .EXAMPLE
     .\scripts\build_exe.ps1 -Minimal -NoLto -Jobs 8
@@ -60,7 +66,11 @@ param(
     [switch]$DryRun,
     [switch]$SkipSmoke,
     [Alias('PythonPath')]
-    [string]$Python = ''
+    [string]$Python = '',
+    [switch]$SaveLog,
+    [Alias('LogPath')]
+    [string]$LogFile = '',
+    [string]$OutputDir = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -68,7 +78,11 @@ $ErrorActionPreference = 'Stop'
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $Entry       = Join-Path $ProjectRoot 'ppc.py'
 $Icon        = Join-Path $ProjectRoot 'icon.ico'
-$OutputDir   = Join-Path $ProjectRoot 'compiled_output'
+if (-not $OutputDir) {
+    $OutputDir = Join-Path $ProjectRoot 'compiled_output'
+} elseif (-not [System.IO.Path]::IsPathRooted($OutputDir)) {
+    $OutputDir = Join-Path $ProjectRoot $OutputDir
+}
 $Python      = if ($Python) { $Python } elseif ($env:PYTHON) { $env:PYTHON } else { 'python' }
 
 function Get-ProjectVersion {
@@ -232,6 +246,34 @@ if ($nuitkaExitCode -ne 0) {
 }
 $nuitkaVersion = ($nuitkaOutput | Select-Object -First 1)
 
+# SCons MSVC 环境缓存自愈：SCons 4.10+ 会把 vcvars 输出缓存到本地 JSON；若曾在外壳受限/异常环境
+# 探测生成过 WindowsSDKVersion 为空的缓存，后续正常编译也会复用残缺 INCLUDE/LIB 并报
+# "Windows SDK must be installed"。这里仅移除该字段为空或解析后无数字版本的坏缓存，保留正常缓存。
+if ($env:LOCALAPPDATA) {
+    $msvcCacheDir = Join-Path $env:LOCALAPPDATA 'Nuitka\Nuitka\Cache\scons-msvc-config'
+    if (Test-Path $msvcCacheDir) {
+        foreach ($cacheItem in Get-ChildItem -Path $msvcCacheDir -Filter 'content-*.json' -File -ErrorAction SilentlyContinue) {
+            try {
+                $msvcEntries = @(Get-Content -LiteralPath $cacheItem.FullName -Raw -Encoding UTF8 | ConvertFrom-Json)
+                $needDrop = $false
+                foreach ($msvcEntry in $msvcEntries) {
+                    if ($msvcEntry.data -and ($msvcEntry.data.PSObject.Properties.Name -contains 'WindowsSDKVersion')) {
+                        $hasSdkVersion = $false
+                        foreach ($sdkVerItem in @($msvcEntry.data.WindowsSDKVersion)) {
+                            if ($sdkVerItem -and ($sdkVerItem.Trim('\').Length -gt 0)) { $hasSdkVersion = $true }
+                        }
+                        if (-not $hasSdkVersion) { $needDrop = $true; break }
+                    }
+                }
+                if ($needDrop) {
+                    Write-Host "清理无效的 MSVC 环境缓存（WindowsSDKVersion 为空）: $($cacheItem.Name)" -ForegroundColor Yellow
+                    Remove-Item -LiteralPath $cacheItem.FullName -Force -ErrorAction SilentlyContinue
+                }
+            } catch { }
+        }
+    }
+}
+
 if (-not (Test-Path $Entry)) { throw "找不到入口 $Entry" }
 if (-not (Test-Path $Icon)) { Write-Warning "缺少 icon.ico，将不带图标编译（不影响运行）" }
 
@@ -264,15 +306,18 @@ if ($Clean -and (Test-Path $OutputDir)) {
 # ---------------------------------------------------------------- 组装参数
 
 # 必需：目录 → dist 内目标路径
+# Raw=$true 用 --include-raw-dir：Nuitka 的 --include-data-dir 默认排除 .py/.exe/.dll
+# （default_ignored_suffixes），而运行时扩展加载器要求磁盘上有 __init__.py/extension.py，
+# balcon/blb2txt 引擎也需要真实的 .exe 与 .dll。
 $RequiredDirs = @(
-    @{ Src = 'webui/WebUI-Vue/dist'; Dest = 'webui/WebUI-Vue/dist'; Why = 'WebUI 静态资源（缺则 /webui 404）' }
-    @{ Src = 'extensions';           Dest = 'extensions';           Why = '内置扩展源码（缺则三个扩展消失）' }
+    @{ Src = 'webui/WebUI-Vue/dist'; Dest = 'webui/WebUI-Vue/dist'; Why = 'WebUI 静态资源（缺则 /webui 404）'; Raw = $false }
+    @{ Src = 'extensions';           Dest = 'extensions';           Why = '内置扩展源码（缺则三个扩展消失）'; Raw = $true }
 )
 
 # 可选：第三方引擎，只有对应扩展真正被调用时才需要
 $OptionalDirs = @(
-    @{ Src = 'balcon';  Dest = 'balcon';  Why = 'balcon TTS 后端引擎' }
-    @{ Src = 'blb2txt'; Dest = 'blb2txt'; Why = '电子书抽取引擎' }
+    @{ Src = 'balcon';  Dest = 'balcon';  Why = 'balcon TTS 后端引擎'; Raw = $true }
+    @{ Src = 'blb2txt'; Dest = 'blb2txt'; Why = '电子书抽取引擎'; Raw = $true }
 )
 
 $argList = [System.Collections.Generic.List[string]]::new()
@@ -316,10 +361,22 @@ if (-not $Minimal) { $dirs += $OptionalDirs }
 foreach ($item in $dirs) {
     $srcPath = Join-Path $ProjectRoot ($item.Src -replace '/', '\')
     if (Test-Path $srcPath) {
-        $argList.Add("--include-data-dir=$($item.Src)=$($item.Dest)")
+        $dirFlag = if ($item.Raw) { '--include-raw-dir' } else { '--include-data-dir' }
+        $argList.Add("$dirFlag=$($item.Src)=$($item.Dest)")
     } else {
         Write-Warning "跳过 $($item.Src)：目录不存在（$($item.Why)）"
     }
+}
+# raw 模式会连 __pycache__ 一起拷贝，显式排除掉字节码缓存
+$argList.Add('--noinclude-data-files=extensions/*/__pycache__/*')
+$argList.Add('--noinclude-data-files=extensions/*.pyc')
+
+# 部分第三方库在运行时通过 importlib.metadata.version() 查依赖版本：
+# - openai vendored 的 httpx_aiohttp import 时检查 metadata.version("aiohttp")
+# - werkzeug 开发服务器请求头拼接 metadata.version("werkzeug")
+# - --version 卡片在编译模式下回退 importlib.metadata 读取 edge-tts / rich 版本
+foreach ($distName in @('edge-tts', 'rich', 'aiohttp', 'Werkzeug', 'Flask', 'click')) {
+    $argList.Add("--include-distribution-metadata=$distName")
 }
 
 $argList.Add('--company-name=BLY Team / BarbaterLI')
@@ -335,9 +392,19 @@ $argList.Add($Entry)
 
 $printable = ($argList | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' '
 $pythonDisplay = if ($Python -match '\s') { '"' + $Python + '"' } else { $Python }
+$resolvedLogFile = ''
+if ($SaveLog -or $LogFile) {
+    if ($LogFile) {
+        $resolvedLogFile = [System.IO.Path]::GetFullPath($LogFile)
+    } else {
+        $resolvedLogFile = Join-Path $OutputDir "build-$version-$(Get-Date -Format 'yyyyMMdd-HHmmss').log"
+    }
+}
+
 Write-Host ''
 Write-Host "$pythonDisplay $printable"
 Write-Host ''
+if ($resolvedLogFile) { Write-Host "日志文件: $resolvedLogFile" }
 
 if ($DryRun) {
     Write-Host ''
@@ -348,13 +415,28 @@ if ($DryRun) {
 
 # ---------------------------------------------------------------- 编译
 
+# 字节流双写包装器：控制台实时显示的同时把 UTF-8 原始字节写入日志文件。
+# 不经 PowerShell 管道，避免 PS5.1 stderr ErrorRecord 包装、管道卡顿与默认 UTF-16 落盘问题。
+# 必须保持单行且不含内嵌双引号（兼容 PS5.1 原生参数传递）；\n 由 Python exec 解析为多行循环。
+# 注意必须用 os.read(fd, size)：BufferedReader.read(8192) 会阻塞凑满 8192 字节或 EOF 才返回，
+# 导致长任务前期小量输出被积压、日志和屏幕长时间不动（假卡死）。os.read 有数据立即返回。
+$LogWrapperCode = "import os,subprocess,sys; env=dict(os.environ, PYTHONIOENCODING='utf-8', PYTHONUNBUFFERED='1'); p=subprocess.Popen(sys.argv[2:], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env); f=open(sys.argv[1], 'wb'); f.write(('CMD: ' + ' '.join(sys.argv[2:]) + '\n').encode('utf-8')); f.flush(); exec('while True:\n b=os.read(p.stdout.fileno(), 65536)\n if not b: break\n f.write(b); f.flush()\n try:\n  sys.stdout.buffer.write(b); sys.stdout.buffer.flush()\n except Exception: pass\n'); rc=p.wait(); f.write(('\nEXIT_CODE: ' + str(rc) + '\n').encode('utf-8')); f.close(); sys.exit(rc)"
+
 Push-Location $ProjectRoot
 $prevEAP = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
 $exitCode = 1
 try {
     $nuitkaArgs = $argList.ToArray()
-    & $Python @nuitkaArgs
+    if ($resolvedLogFile) {
+        $logParent = Split-Path -Parent $resolvedLogFile
+        if ($logParent -and -not (Test-Path $logParent)) {
+            New-Item -ItemType Directory -Path $logParent -Force | Out-Null
+        }
+        & $Python -c $LogWrapperCode $resolvedLogFile $Python @nuitkaArgs
+    } else {
+        & $Python @nuitkaArgs
+    }
     $exitCode = $LASTEXITCODE
 } catch {
     $exitCode = 1
@@ -364,10 +446,16 @@ try {
     Pop-Location
 }
 
+if ($resolvedLogFile -and (Test-Path $resolvedLogFile)) {
+    $logKB = [math]::Round(((Get-Item -LiteralPath $resolvedLogFile).Length / 1KB), 1)
+    Write-Host "完整编译日志已保存: $resolvedLogFile ($logKB KB)"
+}
+
 if ($exitCode -ne 0) {
     # 不能 Write-Error：$ErrorActionPreference='Stop' 下会立即终止脚本并以 1 退出，
     # 丢失 Nuitka 的真实退出码；直接写 stderr 再 exit 保留失败分类信息。
     [Console]::Error.WriteLine("编译失败（exit=$exitCode）")
+    if ($resolvedLogFile) { [Console]::Error.WriteLine("排查请查看日志: $resolvedLogFile") }
     exit $exitCode
 }
 
@@ -404,6 +492,15 @@ if (-not $SkipSmoke) {
     if ($smokeExit -ne 0) {
         [Console]::Error.WriteLine("冒烟测试失败（exit=$smokeExit）：$exeFile --version")
         exit $smokeExit
+    }
+    if (-not $OneFile) {
+        # 防止 --include-data-dir 过滤 .py 导致扩展目录只剩 manifest.yml 的回归
+        $extInit = Join-Path $target 'extensions\balcon\__init__.py'
+        if (-not (Test-Path $extInit -PathType Leaf)) {
+            [Console]::Error.WriteLine("打包校验失败：缺少扩展源码文件 $extInit")
+            exit 1
+        }
+        Write-Host '扩展源码打包校验通过（extensions/balcon/__init__.py 在位）'
     }
 }
 

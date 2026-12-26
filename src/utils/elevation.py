@@ -124,8 +124,10 @@ def _build_relaunch_params() -> tuple[str, str]:
         if quoted_args:
             params = f"{params} {quoted_args}"
     else:
-        # 编译产物模式: ppc.exe args
-        executable = sys.executable
+        # 编译产物模式: ppc.exe args（Nuitka 下 sys.executable 是虚构的 python.exe，须取真实二进制）
+        from src.utils.paths import get_process_executable, is_nuitka
+
+        executable = str(get_process_executable()) if is_nuitka() else sys.executable
         params = quoted_args
 
     return executable, params

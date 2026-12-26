@@ -40,6 +40,19 @@ def test_version_is_valid_semver():
         assert re.fullmatch(r"[0-9A-Za-z][0-9A-Za-z.\-]*", suffix), f"预发布后缀非法: {__version__}"
 
 
+def test_dist_version_falls_back_to_metadata_when_no_dist_info_dir(
+    monkeypatch, tmp_path
+) -> None:
+    """Nuitka 二进制中 purelib 下没有 ``*.dist-info`` 目录，回退 importlib.metadata。"""
+    from importlib.metadata import version as real_version
+
+    from src.cli.version_info import _dist_version_from_site
+
+    monkeypatch.setattr("sysconfig.get_path", lambda _key: str(tmp_path))
+    # 空目录下扫描不到 dist-info，应回退 metadata 查到环境中真实安装的 rich 版本
+    assert _dist_version_from_site("rich") == real_version("rich")
+
+
 def test_pyproject_version_matches():
     import tomllib
 

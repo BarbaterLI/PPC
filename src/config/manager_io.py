@@ -115,7 +115,7 @@ def _migrate_yaml_if_needed(path: Path, raw_config: Any) -> Any:
         return raw_config
 
     if migrated:
-        logger.info("配置文件已迁移: %s (%s -> %s)", path, version, migrated.get("version"))
+        logger.info("内存配置已迁移（磁盘文件未改动）: %s (%s -> %s)", path, version, migrated.get("version"))
         return migrated
     return raw_config
 

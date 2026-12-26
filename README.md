@@ -255,6 +255,7 @@ cd webui\WebUI-Vue; npm ci; npm run build; cd ..\..
 .\scripts\build_exe.ps1 -NoLto           # 编译更快、产物略慢
 .\scripts\build_exe.ps1 -Minimal         # 不带 balcon/blb2txt（省 13MB）
 .\scripts\build_exe.ps1 -Jobs 8          # 限制并发（默认 CPU 核数）
+.\scripts\build_exe.ps1 -SaveLog         # 保存 UTF-8 完整编译日志到 compiled_output\build-*.log
 ```
 
 默认使用 PATH 中的 `python`，也可用 `-Python <路径>`（或环境变量 `PYTHON`）指定解释器。
@@ -265,7 +266,8 @@ cd webui\WebUI-Vue; npm ci; npm run build; cd ..\..
 .\scripts\build_exe.ps1 -Python .\.venv\Scripts\python.exe -Clean -NoLto
 ```
 
-编译完成后脚本会自动执行 `ppc.exe --version` 冒烟（`-SkipSmoke` 可跳过）。脚本文件
+编译完成后脚本会自动执行 `ppc.exe --version` 冒烟（`-SkipSmoke` 可跳过）。加 `-SaveLog` 自动保存日志，
+或用 `-LogFile <路径>` 指定日志文件（屏幕实时显示，同时原始 UTF-8 字节写入日志，退出码原样透传）。脚本文件
 保存为带 BOM 的 UTF-8，Windows PowerShell 5.1 与 PowerShell 7 均可直接运行。
 
 版本号与时间戳从 `src/version.py` 自动取，不需要手改命令。首次运行若提示

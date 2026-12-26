@@ -39,32 +39,45 @@ def bench_startup(iterations: int = 5) -> dict[str, Any]:
     另测真实命令（``--help`` / 子命令帮助）启动墙钟：``--version`` 走
     ppc.py 的快速逃生路径（不导入 Typer/输出栈），不能代表真实命令首屏延迟。
     """
-    cmds = [sys.executable, "ppc.py", "--version"]
+    from src.utils.paths import get_process_executable, is_nuitka
+
+    compiled = is_nuitka()
+    if compiled:
+        # Nuitka 编译版：sys.executable 是虚构的 <dist>/python.exe（磁盘不存在），
+        # 真实可执行文件由 __compiled__.process_exe 提供；磁盘上也没有 ppc.py。
+        exe_path = get_process_executable()
+        bin_dir = str(exe_path.parent)
+        base_cmd = [str(exe_path)]
+        run_cwd: str | None = bin_dir
+    else:
+        run_cwd = str(_PROJECT_ROOT)
+        base_cmd = [sys.executable, "ppc.py"]
+
+    cmds = [*base_cmd, "--version"]
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
 
     for _ in range(_WARMUP_RUNS):  # 排除冷页缓存噪声
-        subprocess.run(cmds, cwd=str(_PROJECT_ROOT), env=env, capture_output=True, check=False)
+        subprocess.run(cmds, cwd=run_cwd, env=env, capture_output=True, check=False)
 
     times_ms: list[float] = []
     for _ in range(max(1, iterations)):
         t0 = time.perf_counter()
-        subprocess.run(cmds, cwd=str(_PROJECT_ROOT), env=env, capture_output=True, check=False)
+        subprocess.run(cmds, cwd=run_cwd, env=env, capture_output=True, check=False)
         times_ms.append((time.perf_counter() - t0) * 1000.0)
 
     # 真实命令启动（导入 Typer/输出/子命令等完整链）
     real_commands = {
-        "help": ["ppc.py", "--help"],
-        "split_help": ["ppc.py", "split", "--help"],
-        "config_get": ["ppc.py", "config", "get", "--key", "tts.voice"],
+        "help": [*base_cmd, "--help"],
+        "split_help": [*base_cmd, "split", "--help"],
+        "config_get": [*base_cmd, "config", "get", "--key", "tts.voice"],
     }
     real_results: dict[str, Any] = {}
-    for label, cmd_args in real_commands.items():
-        cmd = [sys.executable, *cmd_args]
-        subprocess.run(cmd, cwd=str(_PROJECT_ROOT), env=env, capture_output=True, check=False)
+    for label, cmd in real_commands.items():
+        subprocess.run(cmd, cwd=run_cwd, env=env, capture_output=True, check=False)
         samples: list[float] = []
         for _ in range(max(1, iterations)):
             t0 = time.perf_counter()
-            subprocess.run(cmd, cwd=str(_PROJECT_ROOT), env=env, capture_output=True, check=False)
+            subprocess.run(cmd, cwd=run_cwd, env=env, capture_output=True, check=False)
             samples.append((time.perf_counter() - t0) * 1000.0)
         sorted_samples = sorted(samples)
         real_results[label] = {
@@ -73,30 +86,32 @@ def bench_startup(iterations: int = 5) -> dict[str, Any]:
             "wall_ms_max": round(sorted_samples[-1], 1),
         }
 
-    proc = subprocess.run(
-        [sys.executable, "-X", "importtime", "ppc.py", "--version"],
-        cwd=str(_PROJECT_ROOT),
-        env=env,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        check=False,
-    )
     total_self_ms = 0.0
     module_count = 0
     self_by_mod: list[tuple[int, str]] = []
-    for line in (proc.stderr or "").splitlines():
-        if not line.startswith("import time:"):
-            continue
-        try:
-            self_us, _cum, name = line.removeprefix("import time:").split("|")
-            s = int(self_us.strip())
-        except ValueError:
-            continue  # 表头行 "self [us] | ..."
-        module_count += 1
-        total_self_ms += s / 1000.0
-        self_by_mod.append((s, name.strip()))
+    if not compiled:
+        # 编译版不解析 Python -X importtime（二进制走 Typer 会拒绝 -X 参数）
+        proc = subprocess.run(
+            [sys.executable, "-X", "importtime", "ppc.py", "--version"],
+            cwd=run_cwd,
+            env=env,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        for line in (proc.stderr or "").splitlines():
+            if not line.startswith("import time:"):
+                continue
+            try:
+                self_us, _cum, name = line.removeprefix("import time:").split("|")
+                s = int(self_us.strip())
+            except ValueError:
+                continue  # 表头行 "self [us] | ..."
+            module_count += 1
+            total_self_ms += s / 1000.0
+            self_by_mod.append((s, name.strip()))
     top = sorted(self_by_mod, reverse=True)[:8]
 
     ts = sorted(times_ms)

@@ -130,12 +130,24 @@ jobs:
             ARGS+=(--include-package=rich._unicode_data)
             echo "rich: 检测到 _unicode_data（13.x），已显式包含"
           fi
-          for d in webui/WebUI-Vue/dist extensions balcon blb2txt; do
+          # 注意：Nuitka --include-data-dir 会过滤 .py/.exe/.dll，导致动态加载的扩展源码
+          # 和 balcon/blb2txt 可执行文件丢失；extensions / balcon / blb2txt 必须用 --include-raw-dir
+          if [[ -d webui/WebUI-Vue/dist ]]; then
+            ARGS+=("--include-data-dir=webui/WebUI-Vue/dist=webui/WebUI-Vue/dist")
+          else
+            echo "::warning::跳过 webui/WebUI-Vue/dist：目录不存在"
+          fi
+          for d in extensions balcon blb2txt; do
             if [[ -d "$d" ]]; then
-              ARGS+=("--include-data-dir=$d=$d")
+              ARGS+=("--include-raw-dir=$d=$d")
             else
               echo "::warning::跳过 $d：目录不存在"
             fi
+          done
+          ARGS+=("--noinclude-data-files=extensions/*/__pycache__/*")
+          ARGS+=("--noinclude-data-files=extensions/*.pyc")
+          for dist_meta in edge-tts rich aiohttp Werkzeug Flask click; do
+            ARGS+=("--include-distribution-metadata=$dist_meta")
           done
           printf 'nuitka args:'
           printf ' %q' "${ARGS[@]}"

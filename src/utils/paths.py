@@ -52,7 +52,18 @@ def get_project_root() -> Path:
     ``ppc.py`` 的父目录，未找到时回退到本文件向上 3 层。
     """
     if is_nuitka():
-        return Path(sys.executable).resolve().parent
+        # ``__main__.__file__`` 在 Nuitka standalone 下指向 ``<dist>/ppc.py``，
+        # 在 ``--onefile`` 下指向运行期临时解压目录（数据目录 ``extensions/``、
+        # ``balcon/``、``webui/`` 均解压在同级）；``sys.executable`` 在 onefile
+        # 下仍指向外层 exe，不能用它定位随包释放的数据目录。
+        main_mod = sys.modules.get("__main__")
+        main_file = getattr(main_mod, "__file__", "") if main_mod is not None else ""
+        if main_file:
+            try:
+                return Path(main_file).resolve().parent
+            except OSError:
+                pass
+        return get_process_executable().parent
 
     current = Path(__file__).resolve().parent
     while current != current.parent:
@@ -63,6 +74,29 @@ def get_project_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def get_process_executable() -> Path:
+    """返回当前进程的真实可执行文件路径。
+
+    注意：Nuitka standalone 会把 ``sys.executable`` 设成 ``<dist>/python.exe``
+    用于兼容 Python 库（磁盘上并不存在该文件），真实进程二进制是 ``ppc.exe``。
+    因此编译模式下取 ``__compiled__.process_exe``，避免 ``subprocess`` 或 UAC
+    提权重启时报 ``WinError 2``。
+    """
+    if is_nuitka():
+        main_mod = sys.modules.get("__main__")
+        comp = getattr(main_mod, "__compiled__", None) if main_mod is not None else None
+        proc_exe = getattr(comp, "process_exe", None) if comp is not None else None
+        if proc_exe:
+            return Path(proc_exe).resolve()
+        # module 模式等没有 process_exe 的场景兜底
+        argv0 = sys.argv[0] if sys.argv else ""
+        if argv0 and argv0.lower().endswith(".exe"):
+            candidate = Path(argv0).resolve()
+            if candidate.is_file():
+                return candidate
+    return Path(sys.executable).resolve()
+
+
 __all__ = [
     "sanitize_filename",
     "FILENAME_SANITIZE_PATTERN",
@@ -70,4 +104,5 @@ __all__ = [
     "DEFAULT_EMPTY_FILENAME",
     "is_nuitka",
     "get_project_root",
+    "get_process_executable",
 ]

@@ -1,46 +1,51 @@
 # 核心 Web 框架
 Flask==3.1.3
-Flask-CORS==6.0.2
+Flask-CORS==6.0.5
 # Werkzeug: Flask 依赖，但 src/web/app.py 直接使用 HTTPException，需显式声明
-werkzeug>=3.0.0
+werkzeug>=3.1.9
 # 生产 WSGI 服务器（跨平台，替代 Flask 开发服务器）
-waitress>=3.0.0
+waitress>=3.0.2
 
 # 异步 HTTP 客户端 / 服务端
 # edge-tts 与 src/distributed/ 均直接使用 aiohttp，不可依赖传递引入
-aiohttp>=3.9.0
+# 上界与 edge-tts 对齐（aiohttp<4.0.0），避免未来 4.x 破坏性变更直接打入
+aiohttp>=3.14.5,<4.0
 # SSL 证书包，src/engines/edge_tts/ 直接引用
-certifi>=2024.2.2
+certifi>=2026.11.20
 
 # TTS 引擎
 # 可选 fallback 依赖 / Optional fallback dependency (customized copy lives in src/engines/edge_tts/)
-edge-tts>=7.3.1
+edge-tts>=7.4.2
 # 定制 edge_tts 副本中使用 Literal/NotRequired/Unpack，需显式声明
-typing_extensions>=4.10.0
+typing_extensions>=4.16.0
 
 # 系统监控
 psutil==7.2.2
 
 # HTML/XML 解析
-beautifulsoup4==4.14.3
-lxml==6.1.0
+beautifulsoup4==4.15.0
+lxml==6.2.1
 
 # CLI 命令行框架
-typer==0.25.0
-# Click: Typer 依赖，但 src/cli/typer_app.py 直接使用 click.Choice，需显式声明
-click>=8.1.0
+# Typer 自 0.26 起去 Click 化并移除 click_type 参数（src/cli/typer_app.py 依赖它）；
+# 0.25.1 是最后一个基于 Click 的版本（已实测兼容 click 8.5.1），升级前需同步改造 CLI 层。
+typer==0.25.1
+# Click: Typer 0.25.x 依赖，且 src/cli/typer_app.py 直接使用 click.Choice，需显式声明
+# 上界 <9.0：Typer 0.25.1 使用的 click.utils.get_binary_stream/get_text_stream 将在 Click 9.0 移除
+click>=8.5.1,<9.0
 rich==15.0.0
 
 # 配置管理/数据验证
-pydantic==2.13.3
-PyYAML==6.0.3
+pydantic==2.14.4
+PyYAML==6.0.5
 # YAML 往返序列化（保留 config.yml 注释）/ Round-trip YAML (preserves config.yml comments)
 # 注意: Nuitka 打包时需加 --include-package=ruamel.yaml，否则运行时回退到 yaml.dump 丢失注释
-ruamel.yaml>=0.18.0
+# 0.x 版本序列 minor 变更可能含行为调整，锁定已验证的 0.19 系列
+ruamel.yaml>=0.19.1,<0.20
 
 # 番茄小说下载器集成
-requests>=2.31.0
-packaging>=23.0
+requests>=2.34.2
+packaging>=26.4
 
 # ============================================
 # 可选依赖 / Optional Dependencies
@@ -52,16 +57,17 @@ packaging>=23.0
 pydub==0.25.1
 
 # pydub 在 Python >= 3.13 需要的 audioop 替代品（标准库已移除该模块）
-audioop-lts>=0.2.0; python_version >= "3.13"
+audioop-lts>=0.3.1; python_version >= "3.13"
 
 # Windows 命名管道 IPC 传输（不可用时回退到 socket 传输）
-pywin32>=305; sys_platform == "win32"
+pywin32>=312; sys_platform == "win32"
 
-# 响度标准化（不可用时回退到 RMS 标准化；会附带安装 numpy、soundfile）
-pyloudnorm>=0.1.0
+# 响度标准化（不可用时回退到 RMS 标准化；会附带安装 numpy、scipy）
+pyloudnorm>=0.2.0
 
 # 云端 gradio TTS 后端（cloud_gradio 扩展；不可用时该扩展自动禁用）
-gradio_client>=2.6.0
+gradio_client>=2.7.2
 
 # LLM 自动分配发声人（`ppc convert --llm-assign` / tts.llm_assign；缺失时该功能禁用）
-openai>=1.40.0
+# 3.x 起 HTTP 层内部改用 httpx2/httpcore2；主版本间存在破坏性调整，限制 <4.0 避免静默跨主版本升级。
+openai>=3.76.1,<4.0

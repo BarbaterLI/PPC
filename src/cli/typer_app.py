@@ -753,9 +753,9 @@ register_ext_app(app)
 def _cli_error_handler(exc: CLIError) -> None:
     """统一渲染 CLIError 并按 exit_code 退出。"""
     output = get_output()
+    # 先渲染（--verbose 时 output.error 需要读取 __cause__ 展示堆栈），再切断异常链。
     output.error(exc)
-    # 切断异常链,避免 Python 在 sys.exit 时打印 "During handling of ..."。
-    # typer.Exit 内部会构造 __context__,改用 sys.exit(code) 走 stdlib 路径。
+    exc.__cause__ = None
     sys.exit(exc.exit_code)
 
 
@@ -837,7 +837,6 @@ def run():
                 sys.exit(e.code)
             return
     except CLIError as exc:
-        exc.__cause__ = None
         # 清除 typer 注入的 developer exception 配置(若有),确保走 sys.excepthook
         if hasattr(exc, "__typer_developer_exception__"):
             with contextlib.suppress(Exception):
@@ -853,7 +852,8 @@ def run():
         if handle_permission_error_or_elevate(exc):
             sys.exit(0)  # 已发起提权,原进程退出
         wrapped = CLIError(ErrorCodes.E_BUSINESS, str(exc), hint="使用 --verbose 查看详细错误信息")
-        wrapped.__cause__ = None
+        # 保留原始异常供 --verbose 渲染 Traceback（非 verbose 下 output.error 不会输出）
+        wrapped.__cause__ = exc
         _cli_error_handler(wrapped)
 
 
