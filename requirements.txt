@@ -29,7 +29,7 @@ lxml==6.2.1
 # CLI 命令行框架
 # Typer 自 0.26 起去 Click 化并移除 click_type 参数（src/cli/typer_app.py 依赖它）；
 # 0.25.1 是最后一个基于 Click 的版本（已实测兼容 click 8.5.1），升级前需同步改造 CLI 层。
-typer==0.25.1
+typer==0.29.5
 # Click: Typer 0.25.x 依赖，且 src/cli/typer_app.py 直接使用 click.Choice，需显式声明
 # 上界 <9.0：Typer 0.25.1 使用的 click.utils.get_binary_stream/get_text_stream 将在 Click 9.0 移除
 click>=8.5.1,<9.0
