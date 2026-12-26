@@ -128,12 +128,97 @@ if (-not $pyVersionOk) {
     throw "Python 版本需 >= 3.12（当前 $Python）。推荐 Python 3.12。"
 }
 
-# 核心依赖预检：避免选错解释器（缺依赖）后跑到编译阶段才失败或打出残次包
-$requiredModules = @('typer', 'rich', 'pydantic', 'flask', 'aiohttp', 'ruamel.yaml')
-foreach ($mod in $requiredModules) {
-    if (-not (Test-PythonModule $mod)) {
-        throw "当前解释器缺少依赖 '$mod'（$Python）。请先执行：& '$Python' -m pip install -r requirements.txt"
+# 批量模块检查（一次 Python 调用完成）。必须保持单行且不含内嵌双引号：
+# Windows PowerShell 5.1 向原生进程传递多行 -c 参数存在转义缺陷，会导致代码截断、静默返回空结果。
+# 统一按顶层包名探测（如 ruamel.yaml -> ruamel），避免 find_spec 因子包缺失抛出 ModuleNotFoundError。
+$script:BatchCheckCode = "import importlib.util as u,sys;print('\n'.join(x for x in dict.fromkeys(sys.argv[1:]) if u.find_spec(x.split('.')[0]) is None))"
+
+function Get-MissingPythonModules([string[]]$Modules) {
+    if (-not $Modules -or $Modules.Count -eq 0) { return @() }
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    $pyCodeExit = 0
+    try {
+        $found = & $Python -c $script:BatchCheckCode @Modules 2>$null
+        $pyCodeExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEAP
     }
+    # 自检代码本身异常退出时宁可报错，不可当作"依赖全部存在"放行
+    if ($pyCodeExit -ne 0) {
+        throw "依赖预检执行失败（Python 检查代码退出码 $pyCodeExit，解释器 $Python）"
+    }
+    return @($found | Where-Object { $_ })
+}
+
+# 解释器信息明示，避免用户误用 PATH 或 PYTHON 环境变量指向其它环境
+$ErrorActionPreference = 'Continue'
+$pyVersionText = (& $Python -c "import sys; print('%d.%d.%d' % sys.version_info[:3])" 2>$null | Select-Object -First 1)
+$ErrorActionPreference = $prevEAP
+Write-Host "编译解释器: $Python (Python $pyVersionText)"
+$projectVenvPy = Join-Path $ProjectRoot '.venv\Scripts\python.exe'
+if ($pyVersionText -and ($Python -ne $projectVenvPy) -and (Test-Path $projectVenvPy)) {
+    Write-Host "提示：项目虚拟环境为 $projectVenvPy；当前使用其他解释器，请确认其依赖已装全且未混入无关大型包。" -ForegroundColor DarkYellow
+}
+
+# 核心依赖预检（对齐 requirements.txt 非可选部分）：缺失直接中止，避免打出残次包
+$coreDeps = @(
+    @{ Package = 'Flask';              Module = 'flask' },
+    @{ Package = 'Flask-CORS';         Module = 'flask_cors' },
+    @{ Package = 'werkzeug';           Module = 'werkzeug' },
+    @{ Package = 'waitress';           Module = 'waitress' },
+    @{ Package = 'aiohttp';            Module = 'aiohttp' },
+    @{ Package = 'certifi';            Module = 'certifi' },
+    @{ Package = 'typing_extensions';  Module = 'typing_extensions' },
+    @{ Package = 'psutil';             Module = 'psutil' },
+    @{ Package = 'beautifulsoup4';     Module = 'bs4' },
+    @{ Package = 'lxml';               Module = 'lxml' },
+    @{ Package = 'typer';              Module = 'typer' },
+    @{ Package = 'click';              Module = 'click' },
+    @{ Package = 'rich';               Module = 'rich' },
+    @{ Package = 'pydantic';           Module = 'pydantic' },
+    @{ Package = 'PyYAML';             Module = 'yaml' },
+    @{ Package = 'ruamel.yaml';        Module = 'ruamel.yaml' },
+    @{ Package = 'requests';           Module = 'requests' },
+    @{ Package = 'packaging';          Module = 'packaging' }
+)
+$coreMissing = @(Get-MissingPythonModules ([string[]]($coreDeps | ForEach-Object { $_.Module })))
+if ($coreMissing.Count -gt 0) {
+    $missingPkgs = ($coreDeps | Where-Object { $coreMissing -contains $_.Module } | ForEach-Object { $_.Package }) -join ', '
+    throw "当前解释器缺少核心依赖：$missingPkgs（$Python）。请先执行：& '$Python' -m pip install -r requirements.txt"
+}
+
+# 可选依赖预检（requirements.txt 标注优雅降级的包）：仅警告，说明具体影响
+$optionalDeps = @(
+    @{ Package = 'edge-tts';      Module = 'edge_tts';      Why = '在线 TTS 备用后端（主用内置定制副本）' },
+    @{ Package = 'pydub';         Module = 'pydub';         Why = '混格式音频合并 / 解码拼接' },
+    @{ Package = 'pyloudnorm';    Module = 'pyloudnorm';    Why = '响度标准化（将回退 RMS 标准化）' },
+    @{ Package = 'gradio_client'; Module = 'gradio_client'; Why = '云端 gradio TTS 扩展' },
+    @{ Package = 'openai';        Module = 'openai';        Why = 'LLM 发声人分配（ai assign / --llm-assign）' },
+    @{ Package = 'pywin32';       Module = 'win32pipe';     Why = 'Windows 命名管道 IPC（回退 socket）' }
+)
+$optMissing = @(Get-MissingPythonModules ([string[]]($optionalDeps | ForEach-Object { $_.Module })))
+if ($optMissing.Count -gt 0) {
+    Write-Host '以下可选依赖未安装（不阻断编译，对应功能会降级或禁用）：' -ForegroundColor Yellow
+    foreach ($d in $optionalDeps) {
+        if ($optMissing -contains $d.Module) {
+            Write-Host "  - $($d.Package)：$($d.Why)" -ForegroundColor Yellow
+        }
+    }
+}
+
+# 环境纯净度提示：全局环境常混入 matplotlib / gradio / librosa 等无关包，沿可选 import 链
+# 被 Nuitka 拖进模块图会显著拉长编译时间、增大产物并触发 GUI 后端警告。
+$bloatPackages = @(
+    @{ Name = 'matplotlib'; Module = 'matplotlib' },
+    @{ Name = 'gradio';     Module = 'gradio' },
+    @{ Name = 'librosa';    Module = 'librosa' }
+)
+$presentBloat = @(Get-MissingPythonModules ([string[]]($bloatPackages | ForEach-Object { $_.Module })))
+$bloatPresentNames = @($bloatPackages | Where-Object { $presentBloat -notcontains $_.Module } | ForEach-Object { $_.Name })
+if ($bloatPresentNames.Count -gt 0) {
+    $bloatText = $bloatPresentNames -join ' / '
+    Write-Host "注意：该解释器装有 $bloatText 等非项目必需的大型包，可能被静态跟随拖入产物；如需精简编译推荐使用项目 .venv。" -ForegroundColor Yellow
 }
 
 # 完整捕获输出再取首行：管道接 Select-Object -First 1 会提前终止上游，
@@ -209,6 +294,14 @@ $argList.Add('--include-package-data=certifi')
 $argList.Add('--include-package=ruamel.yaml')
 # 测试不该进产物（scripts / compiled_output 不是可导入包，静态分析不会跟随）
 $argList.Add('--nofollow-import-to=tests')
+# 运行时不会使用 setuptools / unittest / pytest；这类 import 常出现在 ruamel.yaml.clibz.setup
+# （C 扩展构建脚本）和 pyparsing.testing 中，跟随只会触发 anti-bloat 警告并拖大模块图。
+# 注意 anti-bloat 管理的模块必须用专用 --noinclude-*-mode 才能关闭（普通 nofollow 会被其覆盖）。
+$argList.Add('--noinclude-setuptools-mode=nofollow')
+$argList.Add('--noinclude-unittest-mode=nofollow')
+$argList.Add('--noinclude-pytest-mode=nofollow')
+# 若 matplotlib 被无关包间接拖入，按无头后端处理，避免 GUI toolkit nanny 警告与 Qt 库依赖
+$argList.Add('--enable-plugin=no-qt')
 $argList.Add('--windows-console-mode=force')
 
 # rich 13.x 把字符宽度表拆成 unicode<ver>.py 再拼名字动态导入，静态分析看不到；
