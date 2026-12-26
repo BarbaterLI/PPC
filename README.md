@@ -257,6 +257,17 @@ cd webui\WebUI-Vue; npm ci; npm run build; cd ..\..
 .\scripts\build_exe.ps1 -Jobs 8          # 限制并发（默认 CPU 核数）
 ```
 
+默认使用 PATH 中的 `python`，也可用 `-Python <路径>`（或环境变量 `PYTHON`）指定解释器。
+**解释器必须已安装 `requirements.txt` 与 Nuitka**（建议 Python ≥ 3.12 的项目虚拟环境）：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt nuitka ordered-set zstandard
+.\scripts\build_exe.ps1 -Python .\.venv\Scripts\python.exe -Clean -NoLto
+```
+
+编译完成后脚本会自动执行 `ppc.exe --version` 冒烟（`-SkipSmoke` 可跳过）。脚本文件
+保存为带 BOM 的 UTF-8，Windows PowerShell 5.1 与 PowerShell 7 均可直接运行。
+
 版本号与时间戳从 `src/version.py` 自动取，不需要手改命令。首次运行若提示
 「无法加载文件 … 未对文件进行数字签名」，放开本会话策略即可：
 

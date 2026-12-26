@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     用 Nuitka 打包 PPC（standalone）→ compiled_output\ppc.dist\ppc.exe
 
@@ -35,9 +35,16 @@
 .PARAMETER DryRun
     只打印将执行的命令，不编译。
 
+.PARAMETER SkipSmoke
+    编译后不自动执行 `ppc.exe --version` 冒烟测试。
+
+.PARAMETER Python
+    用于编译的 Python 解释器路径（别名 PythonPath）。也可通过环境变量 PYTHON 指定；
+    默认取 PATH 中的 `python`。建议指向已安装 requirements.txt 与 Nuitka 的解释器。
+
 .EXAMPLE
-    .\scripts\build_exe.ps1 -Clean
-    完整打包（带 WebUI、扩展、balcon/blb2txt）。
+    .\scripts\build_exe.ps1 -Python .\.venv\Scripts\python.exe -Clean -NoLto
+    使用项目虚拟环境编译（不带 LTO，速度更快），完成后自动运行 --version 冒烟测试。
 
 .EXAMPLE
     .\scripts\build_exe.ps1 -Minimal -NoLto -Jobs 8
@@ -50,7 +57,10 @@ param(
     [switch]$OneFile,
     [switch]$NoLto,
     [int]$Jobs = 0,
-    [switch]$DryRun
+    [switch]$DryRun,
+    [switch]$SkipSmoke,
+    [Alias('PythonPath')]
+    [string]$Python = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -59,7 +69,7 @@ $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $Entry       = Join-Path $ProjectRoot 'ppc.py'
 $Icon        = Join-Path $ProjectRoot 'icon.ico'
 $OutputDir   = Join-Path $ProjectRoot 'compiled_output'
-$Python      = if ($env:PYTHON) { $env:PYTHON } else { 'python' }
+$Python      = if ($Python) { $Python } elseif ($env:PYTHON) { $env:PYTHON } else { 'python' }
 
 function Get-ProjectVersion {
     $versionFile = Join-Path $ProjectRoot 'src\version.py'
@@ -80,25 +90,61 @@ function ConvertTo-WindowsVersion([string]$Version) {
 }
 
 function Test-PythonModule([string]$Module) {
-    & $Python -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('$Module') else 1)" 2>$null
+    # 局部置为 Continue：Windows PowerShell 5.1 下对原生进程重定向 stderr
+    # 在 ErrorActionPreference=Stop 时可能抛出 NativeCommandError。
+    $ErrorActionPreference = 'Continue'
+    & $Python -c "import importlib.util,sys; sys.exit(0 if importlib.util.find_spec('$Module') else 1)" 2>$null | Out-Null
     return ($LASTEXITCODE -eq 0)
 }
 
 # ---------------------------------------------------------------- 前置检查
 
+if ($Python -match '[\\/]') {
+    $resolvedPy = Resolve-Path -LiteralPath $Python -ErrorAction SilentlyContinue
+    if ($resolvedPy) { $Python = $resolvedPy.ProviderPath }
+}
+
+$prevEAP = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$pyExitCode = 1
 try {
     & $Python --version *> $null
+    $pyExitCode = $LASTEXITCODE
 } catch {
-    throw "找不到 Python（$Python）。可设置环境变量 PYTHON 指定解释器。"
+    $pyExitCode = 1
+} finally {
+    $ErrorActionPreference = $prevEAP
 }
-if ($LASTEXITCODE -ne 0) {
-    throw "Python 不可用（$Python，exit=$LASTEXITCODE）。可设置环境变量 PYTHON 指定解释器。"
+if ($pyExitCode -ne 0) {
+    throw "Python 不可用（$Python）。请用 -Python 参数或环境变量 PYTHON 指定解释器。"
+}
+
+# 版本门槛：pyproject requires-python >= 3.12（且 3.13 移除了 stdlib audioop）
+$ErrorActionPreference = 'Continue'
+& $Python -c "import sys; sys.exit(0 if sys.version_info >= (3, 12) else 1)" 2>$null | Out-Null
+$pyVersionOk = ($LASTEXITCODE -eq 0)
+$ErrorActionPreference = $prevEAP
+if (-not $pyVersionOk) {
+    throw "Python 版本需 >= 3.12（当前 $Python）。推荐 Python 3.12。"
+}
+
+# 核心依赖预检：避免选错解释器（缺依赖）后跑到编译阶段才失败或打出残次包
+$requiredModules = @('typer', 'rich', 'pydantic', 'flask', 'aiohttp', 'ruamel.yaml')
+foreach ($mod in $requiredModules) {
+    if (-not (Test-PythonModule $mod)) {
+        throw "当前解释器缺少依赖 '$mod'（$Python）。请先执行：& '$Python' -m pip install -r requirements.txt"
+    }
 }
 
 # 完整捕获输出再取首行：管道接 Select-Object -First 1 会提前终止上游，
 # 在原生进程输出多行时可能打断进程并让 $LASTEXITCODE 失真。
+$ErrorActionPreference = 'Continue'
 $nuitkaOutput = & $Python -m nuitka --version 2>&1
-if ($LASTEXITCODE -ne 0) { throw '未安装 Nuitka：pip install nuitka' }
+$nuitkaExitCode = $LASTEXITCODE
+$ErrorActionPreference = $prevEAP
+if ($nuitkaExitCode -ne 0) {
+    throw "未安装 Nuitka（$Python）。请执行：& '$Python' -m pip install nuitka ordered-set zstandard"
+}
 $nuitkaVersion = ($nuitkaOutput | Select-Object -First 1)
 
 if (-not (Test-Path $Entry)) { throw "找不到入口 $Entry" }
@@ -155,10 +201,11 @@ $argList.Add('--assume-yes-for-downloads')
 if ($OneFile) { $argList.Add('--onefile') }
 $argList.Add("--jobs=$jobCount")
 $argList.Add('--include-package-data=src')
-# ruamel.yaml 缺失时 Nuitka 会以不直观的 FATAL 失败，这里提前给出明确提示
-if (-not (Test-PythonModule 'ruamel.yaml')) {
-    throw '未安装 ruamel.yaml：pip install ruamel.yaml（打包需包含它，否则配置注释会丢失）'
-}
+# PEP 562 / importlib.import_module 通过字符串映射惰性导入子模块，Nuitka 静态分析
+# 不保证全部追踪到；显式包含整个 src 包，避免运行期 ModuleNotFoundError。
+$argList.Add('--include-package=src')
+# edge_tts 的 SSL 上下文通过 certifi.where() 读取 cacert.pem，确保 CA 包随产物分发
+$argList.Add('--include-package-data=certifi')
 $argList.Add('--include-package=ruamel.yaml')
 # 测试不该进产物（scripts / compiled_output 不是可导入包，静态分析不会跟随）
 $argList.Add('--nofollow-import-to=tests')
@@ -199,16 +246,28 @@ Write-Host ''
 Write-Host "$pythonDisplay $printable"
 Write-Host ''
 
-if ($DryRun) { Write-Host ''; Write-Host '(-DryRun：未编译)'; return }
+if ($DryRun) {
+    Write-Host ''
+    Write-Host '(-DryRun：未编译)'
+    $global:LASTEXITCODE = 0
+    return
+}
 
 # ---------------------------------------------------------------- 编译
 
 Push-Location $ProjectRoot
+$prevEAP = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+$exitCode = 1
 try {
     $nuitkaArgs = $argList.ToArray()
     & $Python @nuitkaArgs
     $exitCode = $LASTEXITCODE
+} catch {
+    $exitCode = 1
+    [Console]::Error.WriteLine("编译进程异常：$($_.Exception.Message)")
 } finally {
+    $ErrorActionPreference = $prevEAP
     Pop-Location
 }
 
@@ -233,8 +292,31 @@ if (Test-Path $target -PathType Container) {
 }
 # OneFile 时产物是文件，cd 应进入输出目录而不是 exe 本身
 $cdTarget = if ($OneFile) { $OutputDir } else { $target }
+$exeFile = if ($OneFile) { $target } else { Join-Path $target 'ppc.exe' }
+
+if (-not $SkipSmoke) {
+    Write-Host ''
+    Write-Host '冒烟测试：ppc.exe --version'
+    if (-not (Test-Path $exeFile -PathType Leaf)) {
+        throw "未找到可执行文件 $exeFile"
+    }
+    $prevEAP = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        & $exeFile --version
+        $smokeExit = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevEAP
+    }
+    if ($smokeExit -ne 0) {
+        [Console]::Error.WriteLine("冒烟测试失败（exit=$smokeExit）：$exeFile --version")
+        exit $smokeExit
+    }
+}
+
 Write-Host ''
-Write-Host '自检：'
-Write-Host "  cd $cdTarget"
-Write-Host '  .\ppc.exe --version'
+Write-Host '进一步自检：'
+Write-Host "  cd `"$cdTarget`""
+Write-Host '  .\ppc.exe ext list'
 Write-Host '  .\ppc.exe doctor --no-network'
+$global:LASTEXITCODE = 0
